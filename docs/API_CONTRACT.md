@@ -832,7 +832,7 @@ B 增加一层薄适配。它不重复业务逻辑：全部调用 `services/`，
 | `date` | 可选，`YYYY-MM-DD` |
 | `start_at` / `end_at` | 可选，ISO 8601 **必须带时区**；无时区返回 422 `INVALID_TIME` |
 
-返回：
+返回（示例 1：考试信息完全一致，`date` 用 12-04）：
 
 ```json
 {
@@ -841,23 +841,55 @@ B 增加一层薄适配。它不重复业务逻辑：全部调用 `services/`，
     { "id": "ex_demo_ml_final", "type": "exam", "title": "机器学习期末考试",
       "date": "2026-12-04", "start_at": "2026-12-04T14:00:00+08:00",
       "location": "教三 302",
-      "matched_fields": ["title", "date"],
+      "matched_fields": ["title", "date", "start_at", "location"],
       "differences": [],
-      "reason": "匹配：title、date" }
+      "reason": "匹配：title、date、start_at、location" }
   ],
   "missing_fields": [],
   "ambiguous": false,
   "needs_user_confirmation": true,
   "source_excerpt": "……",
-  "query": { "title": "机器学习期末考试", "date": "2026-12-02", "……": "……" }
+  "query": { "title": "机器学习期末考试", "date": "2026-12-04", "……": "……" }
 }
 ```
 
+返回（示例 2：改期场景，通知写 12-02、记录仍是 12-04）：
+
+```json
+{
+  "type": "exam",
+  "candidates": [
+    { "id": "ex_demo_ml_final", "type": "exam", "title": "机器学习期末考试",
+      "date": "2026-12-04", "start_at": "2026-12-04T14:00:00+08:00",
+      "location": "教三 302",
+      "matched_fields": ["title", "course", "location"],
+      "differences": [
+        "日期不一致：通知 2026-12-02，记录 2026-12-04",
+        "时间不一致：通知 2026-12-02T14:00:00+08:00，记录 2026-12-04T14:00:00+08:00"
+      ],
+      "reason": "匹配：title、course、location；差异：日期不一致：……；时间不一致：……" }
+  ],
+  "missing_fields": [],
+  "ambiguous": false,
+  "needs_user_confirmation": true
+}
+```
+
+**字段语义（2026-11-29 修正）：**
+
+- `matched_fields` **只放真正一致的字段**：`title`、`course`、`date`、`start_at`、`location`
+- 不一致的字段进 `differences`，并写明通知值与记录值；**不会**因为"要保留候选"就把差异字段算成匹配
+- 日期不同的考试仍会被返回（改期场景），但 `date` / `start_at` 不会出现在 `matched_fields`
+- 只给标题、没给日期/时间时，`start_at` 不会被当作匹配，`missing_fields` 会提示缺 `date`
 - 只读：不修改考试、课表、任务、计划、通知
 - 信息不足 → `missing_fields` 非空、`candidates` 可能为空；**不猜**
 - 多个候选 → `ambiguous: true`，由 A 追问用户
 - 排序按「匹配字段数量」降序，**不是概率/置信度**
 - 所有候选都属于当前 Token 用户
+
+**A 如何取业务对象 ID：** ID 在 `candidates[i].id`，响应顶层**没有** `candidate_id`。
+A 必须让用户确认候选后，用选中候选的 `id` 去调 `POST /v1/previews` 的 `event_id`；
+`ambiguous: true`、`candidates` 为空或 `missing_fields` 非空时必须追问，不能默认取第一个。
 
 **请求体（保存目标）——与 C 的 `save_goal` 一致：**
 

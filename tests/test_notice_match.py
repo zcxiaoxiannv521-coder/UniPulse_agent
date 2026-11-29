@@ -172,3 +172,131 @@ def test_match_does_not_modify_any_table(conn):
         notices.match_notice(U, candidate, conn=conn)
 
     assert snapshot() == before
+
+
+# ---------------------------------------------------------------- 日期/时间差异判断（B2.1）
+def test_all_fields_consistent(conn):
+    result = notices.match_notice(
+        U,
+        {"type": "exam", "title": "机器学习期末考试", "date": "2026-12-04",
+         "start_at": "2026-12-04T14:00:00+08:00", "location": "教三 302"},
+        conn=conn,
+    )
+    candidate = result["candidates"][0]
+    assert set(candidate["matched_fields"]) >= {"title", "date", "start_at", "location"}
+    assert candidate["differences"] == []
+    assert "差异" not in candidate["reason"]
+    assert result["needs_user_confirmation"] is True
+
+
+def test_same_title_different_date_keeps_candidate(conn):
+    result = notices.match_notice(
+        U, {"type": "exam", "title": "机器学习期末考试", "date": "2026-12-02"}, conn=conn
+    )
+
+    candidate = result["candidates"][0]
+    assert candidate["id"] == EXAM_ID
+    assert "title" in candidate["matched_fields"]
+    assert "date" not in candidate["matched_fields"]
+    assert any("日期不一致" in diff for diff in candidate["differences"])
+    assert result["ambiguous"] is False
+    assert result["needs_user_confirmation"] is True
+
+
+def test_same_title_different_start_time(conn):
+    result = notices.match_notice(
+        U,
+        {"type": "exam", "title": "机器学习期末考试",
+         "date": "2026-12-04", "start_at": "2026-12-04T09:00:00+08:00"},
+        conn=conn,
+    )
+
+    candidate = result["candidates"][0]
+    assert "start_at" not in candidate["matched_fields"]
+    assert "date" in candidate["matched_fields"]
+    assert any("时间不一致" in diff for diff in candidate["differences"])
+
+
+def test_date_and_time_both_different(conn):
+    result = notices.match_notice(
+        U,
+        {"type": "exam", "title": "机器学习期末考试",
+         "date": "2026-12-02", "start_at": "2026-12-02T14:00:00+08:00"},
+        conn=conn,
+    )
+
+    candidate = result["candidates"][0]
+    assert "date" not in candidate["matched_fields"]
+    assert "start_at" not in candidate["matched_fields"]
+    assert any("日期不一致" in diff for diff in candidate["differences"])
+    assert any("时间不一致" in diff for diff in candidate["differences"])
+
+
+def test_same_title_different_location(conn):
+    result = notices.match_notice(
+        U,
+        {"type": "exam", "title": "机器学习期末考试", "location": "教五 101"},
+        conn=conn,
+    )
+
+    candidate = result["candidates"][0]
+    assert "location" not in candidate["matched_fields"]
+    assert any("地点不一致" in diff for diff in candidate["differences"])
+
+
+def test_different_title_same_date(conn):
+    result = notices.match_notice(
+        U, {"type": "exam", "title": "大学英语四级考试", "date": "2026-12-04"}, conn=conn
+    )
+
+    candidate = result["candidates"][0]
+    assert "title" not in candidate["matched_fields"]
+    assert "date" in candidate["matched_fields"]
+    assert any("标题不一致" in diff for diff in candidate["differences"])
+
+
+def test_missing_date_is_not_matched(conn):
+    result = notices.match_notice(
+        U, {"type": "exam", "title": "机器学习期末考试"}, conn=conn
+    )
+
+    candidate = result["candidates"][0]
+    assert "date" not in candidate["matched_fields"]
+    assert "start_at" not in candidate["matched_fields"]
+    assert "date" in result["missing_fields"]
+
+
+def test_missing_time_is_not_matched(conn):
+    result = notices.match_notice(
+        U, {"type": "exam", "title": "机器学习期末考试", "date": "2026-12-04"}, conn=conn
+    )
+
+    candidate = result["candidates"][0]
+    assert "start_at" not in candidate["matched_fields"]
+    assert not any("时间不一致" in diff for diff in candidate["differences"])
+
+
+def test_naive_start_time_rejected(conn):
+    with pytest.raises(NoticeError) as excinfo:
+        notices.match_notice(
+            U, {"type": "exam", "title": "机器学习期末考试",
+                "start_at": "2026-12-02T14:00:00"},
+            conn=conn,
+        )
+    assert excinfo.value.code == "INVALID_TIME"
+
+
+def test_reschedule_candidate_reason_mentions_difference(conn):
+    """改期场景：日期/时间不同，但候选仍返回，reason 必须体现差异。"""
+    result = notices.match_notice(
+        U,
+        {"type": "exam", "title": "机器学习期末考试",
+         "date": "2026-12-02", "start_at": "2026-12-02T14:00:00+08:00"},
+        conn=conn,
+    )
+
+    candidate = result["candidates"][0]
+    assert candidate["id"] == EXAM_ID
+    assert "差异" in candidate["reason"]
+    assert "日期不一致" in candidate["reason"]
+    assert "时间不一致" in candidate["reason"]

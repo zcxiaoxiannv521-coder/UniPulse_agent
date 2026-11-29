@@ -301,31 +301,45 @@ def _match_exams(db, user_id, title, course, day, start, location):
     found = []
     for row in rows:
         matched, diffs = [], []
-        names = [x for x in (title, course) if x]
-        if any(
-            _text_match(x, row["name"]) or _text_match(x, row["course_name"])
-            for x in names
-        ):
-            matched.append("title")
+
+        if title:
+            if _text_match(title, row["name"]):
+                matched.append("title")
+            else:
+                diffs.append(f"标题不一致：通知 {title}，记录 {row['name']}")
+        if course:
+            if _text_match(course, row["course_name"]) or _text_match(course, row["name"]):
+                matched.append("course")
+            else:
+                diffs.append(
+                    f"课程不一致：通知 {course}，记录 {row['course_name'] or '未填写'}"
+                )
         if day is not None:
             if row["exam_date"] == day.isoformat():
                 matched.append("date")
             else:
                 diffs.append(f"日期不一致：通知 {day.isoformat()}，记录 {row['exam_date']}")
         if start is not None:
-            if row["start_time"] and _hhmm(start) == row["start_time"]:
-                matched.append("start_at")
+            if not row["start_time"]:
+                diffs.append(f"时间不一致：通知 {start.isoformat()}，记录 未填写")
             else:
-                diffs.append(
-                    f"时间不一致：通知 {_hhmm(start)}，记录 {row['start_time'] or '未填写'}"
-                )
+                exam_start = datetime.fromisoformat(
+                    f"{row['exam_date']}T{row['start_time']}:00"
+                ).replace(tzinfo=clock.get_timezone())
+                if start == exam_start:
+                    matched.append("start_at")
+                else:
+                    diffs.append(
+                        f"时间不一致：通知 {start.isoformat()}，记录 {exam_start.isoformat()}"
+                    )
         if location:
             if _text_match(location, row["location"]):
                 matched.append("location")
             else:
                 diffs.append(f"地点不一致：通知 {location}，记录 {row['location'] or '未填写'}")
 
-        if "title" not in matched and "date" not in matched:
+        # 只有标题/课程/日期之一命中才算候选；地点或时间单独命中太弱
+        if not ({"title", "course", "date"} & set(matched)):
             continue
 
         found.append(
@@ -367,6 +381,8 @@ def _match_classes(db, user_id, title, course, day, start, end, location):
         names = [x for x in (course, title) if x]
         if row["course_name"] and any(_text_match(x, row["course_name"]) for x in names):
             matched.append("course")
+        elif course:
+            diffs.append(f"课程不一致：通知 {course}，记录 {row['course_name'] or '未填写'}")
         if day is not None:
             if row["session_date"] == day.isoformat():
                 matched.append("date")
@@ -438,8 +454,11 @@ def _match_tasks(db, user_id, title, course, location):
     found = []
     for row in rows:
         matched, diffs = [], []
-        if title and _text_match(title, row["title"]):
-            matched.append("title")
+        if title:
+            if _text_match(title, row["title"]):
+                matched.append("title")
+            else:
+                diffs.append(f"标题不一致：通知 {title}，记录 {row['title']}")
         course_names = [row["course_name"], row["exam_name"], row["goal_title"]]
         if course and any(_text_match(course, name) for name in course_names if name):
             matched.append("course")

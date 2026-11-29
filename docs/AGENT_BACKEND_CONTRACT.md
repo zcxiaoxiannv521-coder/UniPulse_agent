@@ -249,7 +249,7 @@ POST /v1/notices/match
                "source_excerpt": "考试提前至 12 月 2 日 14:00"}}
 ```
 
-返回（实测）：
+返回（实测，改期场景：通知写 12-02、记录是 12-04）：
 
 ```json
 {"ok": true, "data": {
@@ -258,15 +258,21 @@ POST /v1/notices/match
     {"id": "ex_demo_ml_final", "type": "exam", "title": "机器学习期末考试",
      "date": "2026-12-04", "start_at": "2026-12-04T14:00:00+08:00",
      "location": "教三 302",
-     "matched_fields": ["title", "date"],
-     "differences": [],
-     "reason": "匹配：title、date"}
+     "matched_fields": ["title", "course", "location"],
+     "differences": [
+       "日期不一致：通知 2026-12-02，记录 2026-12-04",
+       "时间不一致：通知 2026-12-02T14:00:00+08:00，记录 2026-12-04T14:00:00+08:00"
+     ],
+     "reason": "匹配：title、course、location；差异：日期不一致：……；时间不一致：……"}
   ],
   "missing_fields": [],
   "ambiguous": false,
   "needs_user_confirmation": true
 }}
 ```
+
+**业务对象 ID：** 在 `candidates[i].id`；顶层没有 `candidate_id`。A 选好候选后，
+用该 `id` 作为 `POST /v1/previews` 的 `event_id`。多候选/空候选/缺字段时必须追问用户。
 
 匹配规则（可解释，无置信度评分）：
 
