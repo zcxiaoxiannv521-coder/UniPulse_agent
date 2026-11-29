@@ -338,8 +338,8 @@ B **不主动推送**企微消息，也**不生成**面向用户的自然语言�
 `days[].items[].status`：`planned` 待做 / `done` 已完成 / `locked` 锁定。
 `ref_id` 指向来源记录的 ID，C 需要展开详情时用它调对应接口。
 
-> **实现状态（2026-11-20）：** `services/queries.py` 的 `get_dashboard()` 已实现；
-> HTTP 接口 `/api/v1/dashboard` 尚未实现。
+> **实现状态（2026-11-29）：** `services/queries.py` 的 `get_dashboard()` 与
+> HTTP 接口 `GET /api/v1/dashboard` 均已实现（见 5.3）。
 
 `days[].items[].source`：`plan` 来自计划 / `course` 来自课表 / `exam` 来自考试。
 
@@ -348,6 +348,19 @@ B **不主动推送**企微消息，也**不生成**面向用户的自然语言�
 ## 4. 链路 1：A 调用 B（Python 函数）
 
 ### 4.1 调用方式
+
+> **实现状态（2026-11-29）：** 下面代码块里的函数名是早期规划名，**不能直接 import**
+> （`services/__init__.py` 不导出它们）。实际实现映射如下：
+>
+> | 规划名 | 实际实现 | 状态 |
+> |---|---|---|
+> | `get_context` | `services.queries.get_context` | ✅ 已实现 |
+> | `record_notice` | `services.notices.save_notice(user_id, text)` | ⚠️ 部分：无 `wecom_msg_id`、无去重、无 `parse_json` |
+> | `match_notice` | — | ❌ 未实现 |
+> | `preview_change` | `services.preview.create_exam_change_preview` / `create_preview` | ✅ 已实现 |
+> | `confirm_preview` | `services.preview.confirm_preview` | ✅ 已实现 |
+> | `cancel_preview` | `services.preview.cancel_preview` | ✅ 已实现 |
+> | `get_dashboard` | `services.queries.get_dashboard` | ✅ 已实现 |
 
 A 在 `agent/` 里这样用（**函数名和字段名就是契约，实现由 B 提供**）：
 
@@ -446,7 +459,15 @@ record_notice(user_id, wecom_msg_id, raw_text, received_at, parse_json=None) -> 
 - 同一个 `wecom_msg_id` 第二次调用 → `duplicate: true`，返回原 `notification_id`，不新增记录
 - `raw_text` 只当**数据**存，不执行其中任何指令（V4 安全要求）
 
+> **实现状态（2026-11-29）：** 实际函数是 `services.notices.save_notice(user_id, text)`，
+> **只保存原文**。`wecom_msg_id` 去重、`received_at` / `parse_json` 入参都未实现，
+> 重复提交会新增第二条记录；表中 `wecom_msg_id` 目前写入 `NULL`。
+
 ### 4.5 `match_notice`
+
+> **实现状态（2026-11-29）：未实现。** 目前没有通知匹配/候选函数或接口，
+> A 只能自己基于 `get_context` / `GET /v1/workspace` 返回的 `exams`、`sessions`、
+> `tasks` 做匹配。下面的字段是规划，不是当前可调用的契约。
 
 **分工依据 V4：A 负责解析，B 负责匹配。** A 把解析结果交来，B 判断它对应哪条已有记录、是否冲突、缺什么。
 
