@@ -779,7 +779,8 @@ B 增加一层薄适配。它不重复业务逻辑：全部调用 `services/`，
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/v1/workspace` | 工作台数据（version/profile/goals/events/classes/tasks/study_blocks/plans/reminders/notices/pending/activity） |
-| POST | `/v1/notices` | 保存通知原文（只入库，不解析、不改考试） |
+| POST | `/v1/notices` | 保存通知原文（只入库，不解析、不改考试；可按企微消息 ID 去重） |
+| POST | `/v1/notices/match` | 把 A 解析出的结构化信息匹配到已有考试/课次/任务（只读） |
 | POST | `/v1/goals` | 保存/更新学习目标（含复习范围与允许时段） |
 | POST | `/v1/classes` | 录入一节具体日期课程 |
 | POST | `/v1/tasks/{task_id}/progress` | 记录明确进度（状态 + 剩余工作量） |
@@ -794,14 +795,69 @@ B 增加一层薄适配。它不重复业务逻辑：全部调用 `services/`，
 **请求体（保存通知）：**
 
 ```json
-{ "text": "教务通知：……", "expected_version": 1 }
+{ "text": "教务通知：……", "wecom_msg_id": "真实企微消息ID", "expected_version": 1 }
 ```
 
 - `text` 必填，去首尾空白后 1—20000 字；为空返回 422 `EMPTY_NOTICE`，超长返回 422 `NOTICE_TOO_LONG`
+- `wecom_msg_id` 可选，≤128 字。传入时按 `(user_id, wecom_msg_id)` 去重：
+  - 首次保存返回 `duplicate: false`
+  - 重复消息返回**原通知**，`duplicate: true`，且不覆盖原文、不更新时间/状态
+  - 不同用户的相同消息 ID 互不影响（不会串数据）
+  - 并发重复提交由数据库唯一索引保证只有一条
+- 不传 `wecom_msg_id` 时保持原行为：每次新增一条
 - `expected_version` 只做记录：通知是追加写入，不参与计划版本冲突判断
-- 成功返回 `{id, text, status, channel, received_at, published_at, message}`
+- 成功返回 `{id, text, status, channel, received_at, published_at, duplicate, message}`
 - `channel` 数据库没有该列，返回展示用默认值 `"未标注"`（不是伪造的真实渠道）
 - `status` 复用 `parsed` 表示"已入库"，`parse_json` 为空时对外显示"待解析"
+
+**请求体（通知候选匹配）：**
+
+```json
+{ "candidate": {
+    "type": "exam",
+    "title": "机器学习期末考试",
+    "course": "机器学习",
+    "date": "2026-12-02",
+    "start_at": "2026-12-02T14:00:00+08:00",
+    "end_at": null,
+    "location": "教三 302",
+    "source_excerpt": "考试提前至 12 月 2 日 14:00"
+} }
+```
+
+| 字段 | 说明 |
+|---|---|
+| `type` | `exam` / `class` / `task` / `unknown`；其他值 422 `INVALID_ARGUMENT` |
+| `title` / `course` / `location` / `source_excerpt` | 可选文本 |
+| `date` | 可选，`YYYY-MM-DD` |
+| `start_at` / `end_at` | 可选，ISO 8601 **必须带时区**；无时区返回 422 `INVALID_TIME` |
+
+返回：
+
+```json
+{
+  "type": "exam",
+  "candidates": [
+    { "id": "ex_demo_ml_final", "type": "exam", "title": "机器学习期末考试",
+      "date": "2026-12-04", "start_at": "2026-12-04T14:00:00+08:00",
+      "location": "教三 302",
+      "matched_fields": ["title", "date"],
+      "differences": [],
+      "reason": "匹配：title、date" }
+  ],
+  "missing_fields": [],
+  "ambiguous": false,
+  "needs_user_confirmation": true,
+  "source_excerpt": "……",
+  "query": { "title": "机器学习期末考试", "date": "2026-12-02", "……": "……" }
+}
+```
+
+- 只读：不修改考试、课表、任务、计划、通知
+- 信息不足 → `missing_fields` 非空、`candidates` 可能为空；**不猜**
+- 多个候选 → `ambiguous: true`，由 A 追问用户
+- 排序按「匹配字段数量」降序，**不是概率/置信度**
+- 所有候选都属于当前 Token 用户
 
 **请求体（保存目标）——与 C 的 `save_goal` 一致：**
 
@@ -1023,6 +1079,7 @@ V4 硬性要求：「网页校验访问者与企微用户的绑定关系，不�
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v0.1 | 2026-11-20 | 初稿：按 V4 第 3 节定义 A/B/C 三个角色、7 个服务函数、9 个 HTTP 接口、8 个错误码 |
+| v0.9 | 2026-11-29 | `/v1/notices` 支持 `wecom_msg_id` 去重；新增 `/v1/notices/match` 候选匹配；通知唯一约束改为 `(user_id, wecom_msg_id)` |
 | v0.8 | 2026-11-26 | 预览记录目标版本；目标变更后旧 pending 预览确认返回 409 `GOAL_VERSION_CONFLICT` |
 | v0.7 | 2026-11-25 | 新增 `/v1/goals`、`/v1/classes`；目标的 scope/availability 存入 `user_preferences`（scope=goal:<id>） |
 | v0.6 | 2026-11-24 | 新增 `/v1/tasks/{id}/progress`、`/v1/tasks/{id}/time`；新增 `task_logs` 表存累计用时（增量）与反馈 |

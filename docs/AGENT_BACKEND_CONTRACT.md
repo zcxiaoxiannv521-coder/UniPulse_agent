@@ -19,8 +19,8 @@
 | 任务进度 / 实际用时 | ✅ 可以 | `POST /v1/tasks/{id}/progress`、`/time` |
 | 保存目标 / 录入课表 | ✅ 可以 | `POST /v1/goals`、`/v1/classes` |
 | **通知解析（提取日期/考试/课程）** | ❌ 会失败 | B 没有解析实现，属 A 职责 |
-| **通知与已有考试/课程匹配** | ❌ 会失败 | `match_notice` 未实现，无候选接口 |
-| **按 `wecom_msg_id` 去重** | ❌ 会失败 | `save_notice` 只存原文，重复提交会新增记录 |
+| **通知与已有考试/课程匹配** | ✅ 可以 | `POST /v1/notices/match`（只读，返回候选） |
+| **按 `wecom_msg_id` 去重** | ✅ 可以 | `save_notice(..., wecom_msg_id=...)`，返回 `duplicate` |
 | **确认后把通知标记为已应用** | ❌ 会失败 | 确认事务只改考试/计划/提醒，不碰通知状态 |
 | **`/v1/agent/messages`** | ❌ 404 | A 主责，尚未实现 |
 | **把 A 本地 task_store 当作正式任务** | ❌ 不成立 | B 的正式任务在 `tasks` 表，两者未同步 |
@@ -64,7 +64,8 @@ from services import notices, preview, queries, workspace, tasks, goals, classes
 
 | 工具 | 后端函数 | HTTP 路由 | 输入 | 返回 | 真实可用 |
 |---|---|---|---|---|---|
-| 保存通知 | `notices.save_notice` | `POST /v1/notices` | `{text, expected_version?}` | `{id, text, status, channel, received_at, message}` | ✅ |
+| 保存通知 | `notices.save_notice` | `POST /v1/notices` | `{text, wecom_msg_id?, expected_version?}` | `{id, text, status, channel, received_at, duplicate, message}` | ✅ |
+| 候选匹配 | `notices.match_notice` | `POST /v1/notices/match` | `{candidate:{type,title?,course?,date?,start_at?,end_at?,location?,source_excerpt?}}` | `{type, candidates, missing_fields, ambiguous, needs_user_confirmation}` | ✅ |
 | 读取通知 | `notices.get_notice` | 无 HTTP | `user_id, notice_id` | `{id, text, status, channel, received_at, published_at}` 或 `None` | ✅ 仅服务层 |
 | 工作台 | `workspace.build_workspace` | `GET /v1/workspace` | — | 17 个键（见 3.2） | ✅ |
 | 上下文 | `queries.get_context` | 无 HTTP | `user_id, date_from?, date_to?` | 13 个键（见 3.3） | ✅ 仅服务层 |
@@ -116,8 +117,9 @@ Authorization: Bearer <token>
 
 - 只保存原文，**不做任何解析**
 - `status` 落库是 `parsed`，展示时映射成「待解析」（`parse_json` 为空）
-- **没有去重参数**：同一个企微消息重发会得到两条记录。A 若需要幂等，必须自己在本地按
-  `msg_id` 去重，或等 B 增加 `wecom_msg_id` 入参（见第 9 节）
+- **去重（2026-11-29 起）**：传 `wecom_msg_id` 时按 `(user_id, wecom_msg_id)` 唯一；
+  重复提交返回原记录且 `duplicate: true`，不覆盖原文、不更新时间/状态；
+  不同用户的相同消息 ID 互不影响；并发由唯一索引保证只有一条
 
 ### 3.2 工作台（一次拿全量）
 
@@ -238,6 +240,48 @@ POST /v1/actions/{preview_id}/confirm
 重复确认：`duplicate: true`，`message` 为「此预览已经确认过，没有重复修改。」，
 不会新增计划、不会递增版本。
 
+### 3.10 候选匹配（只读）
+
+```http
+POST /v1/notices/match
+{"candidate": {"type": "exam", "title": "机器学习期末考试", "date": "2026-12-02",
+               "start_at": "2026-12-02T14:00:00+08:00",
+               "source_excerpt": "考试提前至 12 月 2 日 14:00"}}
+```
+
+返回（实测）：
+
+```json
+{"ok": true, "data": {
+  "type": "exam",
+  "candidates": [
+    {"id": "ex_demo_ml_final", "type": "exam", "title": "机器学习期末考试",
+     "date": "2026-12-04", "start_at": "2026-12-04T14:00:00+08:00",
+     "location": "教三 302",
+     "matched_fields": ["title", "date"],
+     "differences": [],
+     "reason": "匹配：title、date"}
+  ],
+  "missing_fields": [],
+  "ambiguous": false,
+  "needs_user_confirmation": true
+}}
+```
+
+匹配规则（可解释，无置信度评分）：
+
+| 类型 | 参与字段 | 命中条件 |
+|---|---|---|
+| exam | title/course、date、start_at、location | 标题/课程名匹配，或日期匹配；时间/地点只作为佐证与差异说明 |
+| class | course、date、start_at、end_at、location | 给日期 → 只保留当天课次；不给日期 → 靠课程名 |
+| task | title、course（课程或目标/考试名） | 标题或课程名匹配 |
+| unknown | — | 返回 `missing_fields: ["type"]`，不猜 |
+
+- `differences` 会给出具体冲突（日期/时间/地点），例如「时间不一致：通知 09:00，记录 14:00」
+- 多个候选 → `ambiguous: true`，A 必须追问，不能替用户选
+- 信息不足 → `missing_fields` 给出缺的字段
+- 只读：不改考试、课表、任务、计划、通知（有逐表快照测试）
+
 ### 3.7 取消
 
 ```http
@@ -330,7 +374,7 @@ HTTP 层统一返回：
 |---|---|
 | 重复确认同一预览 | ✅ 幂等：`duplicate: true`，返回首次结果，不重复建计划 |
 | 重复生成预览 | ✅ 相同 `base_version + goal_version + diff` 会复用待确认草稿 |
-| 同一条企微消息重复投递 | ❌ **没有去重**：`save_notice` 每次插入新行 |
+| 同一条企微消息重复投递 | ✅ 传 `wecom_msg_id` 后按用户去重；不传则仍每次新增 |
 | 用户重复说"确认" | 第二次调用返回 `duplicate: true`，A 可回"已经确认过了" |
 
 建议 A 侧按 `msg_id` 做本地去重，并把最近一次的 `preview_id` 与 `confirm_code` 存在会话里。
@@ -361,8 +405,8 @@ HTTP 层统一返回：
 
 | # | 缺口 | 影响 | 最小新增建议 |
 |---|---|---|---|
-| 1 | `match_notice` 未实现 | A 只能自己匹配，容易把通知挂错考试 | B 增加 `services/notices.py: match_notice(user_id, candidate)`，返回候选列表 + 缺失字段 + 置信度 |
-| 2 | 通知去重 | 企微重试会产生重复通知 | `save_notice(user_id, text, *, wecom_msg_id=None)`，唯一键冲突时返回 `duplicate: true` |
+| 1 | ~~`match_notice` 未实现~~ | 已于 2026-11-29 实现（`POST /v1/notices/match`） | — |
+| 2 | ~~通知去重~~ | 已于 2026-11-29 实现（`wecom_msg_id` + 联合唯一索引） | — |
 | 3 | 通知状态回写 | 确认后通知仍是"待解析" | 确认事务里把 `source_notice_ids` 标为 `applied` |
 | 4 | 无 `GET /v1/notices/{id}` | A 只能通过 workspace 读通知列表 | 加一个只读接口 |
 | 5 | `/v1/agent/messages` | 网页对话入口 404 | A 主责 |
@@ -434,15 +478,15 @@ curl -s -X POST http://127.0.0.1:8155/v1/actions/pv_58c18574156d/confirm \
 
 | 流程 | 结果 | 失败点 |
 |---|---|---|
-| 用户贴通知 → 存库 | ✅ 能跑 | 无 |
+| 用户贴通知 → 存库（含去重） | ✅ 能跑 | 传 `wecom_msg_id` 即可 |
 | 用户问"我最近有什么安排" | ✅ 能跑 | 用 `get_context` / `workspace` |
-| 通知 → 识别是哪场考试 | ❌ 不能在 B 完成 | B 无解析/匹配；A 需要自己做，且没有标准候选返回 |
+| 通知 → 识别是哪场考试 | ⚠️ 一半 | A 负责解析，B 负责匹配（`/v1/notices/match`）；A 必须自己决定解析质量 |
 | 通知 → 生成改期预览 | ✅ 能跑（前提是 A 已确定 `event_id` 与新时间） | 依赖上一步 |
 | 用户回"确认" → 写正式计划 | ✅ 能跑 | 必须带 `confirm_code`；A 要自己关联到唯一 pending |
-| 重复消息 / 重复确认 | ⚠️ 部分 | 确认幂等 ✅；通知去重 ❌ |
+| 重复消息 / 重复确认 | ✅ | 确认幂等 ✅；通知去重 ✅（需传 `wecom_msg_id`） |
 | 确认后回看通知 | ⚠️ 部分 | 通知状态不会变成「已应用」 |
 | 网页对话入口 | ❌ 404 | `/v1/agent/messages` 未实现 |
 
-**一句话：** 把 A 的 Agent 接到 B 上，"存通知 → 查上下文 → 生成预览 → 用户确认 → 写正式计划"
-这条主链路可以直接运行；**卡点在"通知解析 + 匹配"**——必须由 A 自己完成，或者 B 先补
-`match_notice` 与去重，否则 A 只能靠关键词硬匹配，容易挂错考试。
+**一句话（2026-11-29 更新）：** 主链路「存通知（去重）→ A 解析 → B 匹配候选 → 生成预览 →
+用户确认 → 写正式计划」已经全部具备后端能力；唯一仍需 A 完成的是**自然语言解析**，
+B 不再负责猜测。

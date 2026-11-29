@@ -37,12 +37,77 @@ def get_connection(db_path: str | Path = DB_PATH) -> sqlite3.Connection:
     return conn
 
 
+_NOTIFICATIONS_TABLE_SQL = """
+CREATE TABLE notifications (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL,
+    wecom_msg_id  TEXT,
+    raw_text      TEXT NOT NULL,
+    received_at   TEXT NOT NULL,
+    published_at  TEXT,
+    parse_json    TEXT,
+    status        TEXT NOT NULL DEFAULT 'parsed'
+                  CHECK (status IN ('parsed', 'needs_clarification', 'applied', 'duplicate', 'ignored')),
+    created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+)
+"""
+
+_NOTIFICATION_COLUMNS = (
+    "id, user_id, wecom_msg_id, raw_text, received_at, published_at, "
+    "parse_json, status, created_at"
+)
+
+
+def _has_global_msg_unique(conn: sqlite3.Connection) -> bool:
+    """旧表把 wecom_msg_id 声明成列级 UNIQUE（全局唯一）。"""
+    for index in conn.execute("PRAGMA index_list('notifications')"):
+        if not index["unique"]:
+            continue
+        columns = [
+            row["name"]
+            for row in conn.execute(f"PRAGMA index_info('{index['name']}')")
+        ]
+        if columns == ["wecom_msg_id"]:
+            return True
+    return False
+
+
+def _migrate_notifications_msg_unique(conn: sqlite3.Connection) -> bool:
+    """把 wecom_msg_id 从全局唯一迁移成 (user_id, wecom_msg_id) 联合唯一。
+
+    旧库的 wecom_msg_id 目前全是 NULL，重建时原样保留；NULL 不参与唯一冲突。
+    """
+    if not _has_global_msg_unique(conn):
+        return False
+
+    with conn:
+        conn.execute("ALTER TABLE notifications RENAME TO notifications_legacy")
+        conn.execute("DROP INDEX IF EXISTS idx_notes_user")
+        conn.execute("DROP INDEX IF EXISTS idx_notes_msg")
+        conn.execute(_NOTIFICATIONS_TABLE_SQL)
+        conn.execute(
+            f"INSERT INTO notifications ({_NOTIFICATION_COLUMNS}) "
+            f"SELECT {_NOTIFICATION_COLUMNS} FROM notifications_legacy"
+        )
+        conn.execute("DROP TABLE notifications_legacy")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_notes_user ON notifications(user_id, status)"
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_msg "
+            "ON notifications(user_id, wecom_msg_id)"
+        )
+    return True
+
+
 def init_db(db_path: str | Path = DB_PATH) -> Path:
-    """执行 schema.sql，建好所有表（已存在则跳过）。返回数据库文件路径。"""
+    """执行 schema.sql，建好所有表（已存在则跳过），并迁移旧结构。"""
     conn = get_connection(db_path)
     try:
         with conn:
             conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        _migrate_notifications_msg_unique(conn)
     finally:
         conn.close()
     return Path(db_path)
