@@ -1,0 +1,100 @@
+{
+  "base_commit": "8bc67901b72b0187624a687280edd945b7ebf4ad",
+  "date": "2026-11-30",
+  "browser_switches": 24,
+  "idle_seconds": 401,
+  "viewports": [
+    {
+      "width": 1280,
+      "height": 900,
+      "zoom": "内置浏览器默认比例，DPR=1；未冒充原生100%/125%缩放验收"
+    },
+    {
+      "width": 960,
+      "height": 800,
+      "document_width": 960,
+      "timetable_client_width": 498,
+      "timetable_scroll_width": 700
+    }
+  ],
+  "checks": {
+    "backend_stop_and_reconnect": "passed",
+    "credential_natural_expiry_1_minute": "passed",
+    "credential_renewal_test_process_restart": "passed",
+    "preview_expiry_demo_clock_advance": "passed",
+    "expired_draft_explanation_and_regenerate": "passed"
+  },
+  "not_verified": [
+    "独立Chrome",
+    "Safari",
+    "125%实际浏览器缩放",
+    "数小时或跨日持续运行"
+  ],
+  "database": {
+    "exams": [
+      {
+        "exam_date": "2026-12-04",
+        "start_time": "14:00",
+        "version": 1
+      }
+    ],
+    "plans": [
+      {
+        "version": 1,
+        "status": "confirmed"
+      }
+    ],
+    "previews": [
+      {
+        "status": "cancelled",
+        "expires_at": "2026-11-30T10:01:00+08:00",
+        "count": 1
+      },
+      {
+        "status": "cancelled",
+        "expires_at": "2026-11-30T10:32:00+08:00",
+        "count": 1
+      },
+      {
+        "status": "pending",
+        "expires_at": "2026-11-30T09:30:00+08:00",
+        "count": 1
+      },
+      {
+        "status": "pending",
+        "expires_at": "2026-11-30T10:01:00+08:00",
+        "count": 1
+      }
+    ],
+    "tasks": [
+      {
+        "title": "复习第三章",
+        "status": "todo",
+        "remaining_minutes": 60
+      },
+      {
+        "title": "复习第四章",
+        "status": "todo",
+        "remaining_minutes": 90
+      },
+      {
+        "title": "模拟练习",
+        "status": "todo",
+        "remaining_minutes": 80
+      }
+    ],
+    "task_logs": [
+      {
+        "total_minutes": 30,
+        "count": 3
+      }
+    ]
+  },
+  "tests": {
+    "passed": 343,
+    "subtests_passed": 7,
+    "backend": 284,
+    "web": 59
+  },
+  "demo_clock_end": "2026-11-30T10:02:00+08:00"
+}

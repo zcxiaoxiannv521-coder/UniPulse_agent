@@ -32,6 +32,7 @@ h1,h2,h3{color:#164b35}h1{font-size:2rem!important}
 .agenda-card{border:1px solid #d9e5dd;border-left:4px solid #006b48;border-radius:7px;background:white;padding:.85rem 1rem;margin:.6rem 0;overflow-wrap:anywhere}.agenda-card.review{border-left-color:#a96a16;background:#fff9ec}.agenda-card strong{font-size:16px}.agenda-card p{margin:.4rem 0 0;font-size:14px}.meta{font-size:14px;color:#526d5f}
 .week-wrap{overflow-x:auto;border:1px solid #d9e5dd;border-radius:9px;background:white;margin-bottom:1rem}.week{width:100%;min-width:700px;border-collapse:collapse;table-layout:fixed}.week th{background:#e7f1e9;color:#315c47;padding:13px 7px;font-size:14px;font-weight:600}.week td{border-top:1px solid #e4ece6;border-right:1px solid #edf2ee;padding:7px;vertical-align:top;height:84px;font-size:14px}.week th:first-child,.week td:first-child{width:70px}.week .today{background:#d6e8dc}.week .course{background:#e7f1e9;border-radius:5px;padding:8px;margin-bottom:5px;color:#164b35;overflow-wrap:anywhere}.week small{display:block;font-size:13px;color:#526d5f;margin-top:4px}.week .empty{color:#8b9d92}.week .slot{background:#f8faf8;color:#526d5f;font-size:13px}
 [data-testid="stMetric"]{background:white;border:1px solid #d9e5dd;border-radius:9px;padding:1rem 1.2rem}
+@media(max-width:1100px){[data-testid="stHorizontalBlock"]:not(:has([data-testid="stMetric"])) {flex-wrap:wrap}[data-testid="stHorizontalBlock"]:not(:has([data-testid="stMetric"])) > [data-testid="stColumn"]{flex:1 1 100%!important;width:100%!important;min-width:0!important}}
 @media(max-width:900px){.block-container{padding:1rem}.school-name{font-size:1.5rem}}
 </style>""", unsafe_allow_html=True)
 
@@ -86,8 +87,12 @@ except ClientError as exc:
             reset_demo()
     else:
         st.caption("未使用演示数据替代后端结果。")
+        if st.button("重新连接"):
+            st.rerun()
         if st.button("清除本次会话凭据"):
             st.session_state.pop("api_token", None)
+            st.session_state.pop("last_pending", None)
+            st.session_state.pop("expired_notice_version", None)
             st.rerun()
     st.stop()
 
@@ -137,6 +142,15 @@ if "flash" in st.session_state:
     st.success(system_text(st.session_state.pop("flash")))
 if "flash_error" in st.session_state:
     st.error(system_text(st.session_state.pop("flash_error")))
+previous_pending = st.session_state.get("last_pending", [])
+expired_actions = [a for a in workspace["pending"] + previous_pending if a["status"] in {"pending", "expired"} and parse_time(a["expires_at"]) <= now and a["expected_version"] == version]
+st.session_state["last_pending"] = [{k:a[k] for k in ("status", "expires_at", "expected_version")} for a in pending]
+if expired_actions and not pending:
+    st.session_state["expired_notice_version"] = version
+if pending or st.session_state.get("expired_notice_version") != version:
+    st.session_state.pop("expired_notice_version", None)
+if st.session_state.get("expired_notice_version") == version:
+    st.info("有调整草稿已过期，不能继续确认。如仍需调整，请到计划页重新生成预览；正式安排未因草稿过期而修改。")
 
 
 def summary_card(label, title, detail):

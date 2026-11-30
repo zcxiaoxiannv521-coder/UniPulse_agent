@@ -245,6 +245,82 @@ class PageTests(unittest.TestCase):
             self.assertTrue(app.error)
             self.assertNotIn('林同学','\n'.join(m.value for m in app.markdown))
 
+    def test_api_connection_can_be_retried_without_losing_data(self):
+        from web.client import ClientError
+        state = initial_workspace()
+        state['generated_at'] = '2026-11-30T09:00:00+08:00'
+        before = deepcopy(state)
+        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8000'}), patch('web.client.ApiClient.snapshot', side_effect=[ClientError('无法连接后端。'), state]) as read:
+            app = AppTest.from_file(str(APP), default_timeout=45)
+            app.session_state['api_token'] = 'test-token'
+            app.run()
+            self.assertTrue(app.error)
+            next(b for b in app.button if b.label=='重新连接').click().run()
+            self.assertFalse(app.exception)
+            self.assertFalse(app.error)
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(state, before)
+            self.assertEqual(app.metric[1].value, '230 分钟')
+
+    def test_expired_credential_can_be_cleared_and_replaced(self):
+        from web.client import ClientError
+        state = initial_workspace()
+        state['generated_at'] = '2026-11-30T09:00:00+08:00'
+        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8000'}), patch('web.client.ApiClient.snapshot', side_effect=[ClientError('凭据已过期', code='UNAUTHORIZED'), ClientError('凭据已过期', code='UNAUTHORIZED'), state]) as read:
+            app = AppTest.from_file(str(APP), default_timeout=45)
+            app.session_state['api_token'] = 'expired-test-token'
+            app.run()
+            next(b for b in app.button if b.label=='清除本次会话凭据').click().run()
+            self.assertEqual(read.call_count, 2)
+            app.text_input[0].set_value('fresh-test-token')
+            next(b for b in app.button if b.label=='读取我的工作台').click().run()
+            self.assertFalse(app.exception)
+            self.assertFalse(app.error)
+            self.assertEqual(app.session_state['api_token'], 'fresh-test-token')
+            self.assertEqual(app.metric[1].value, '230 分钟')
+
+    def test_expiry_is_explained_when_backend_filters_out_old_preview(self):
+        from web.client import DemoClient
+        before = initial_workspace()
+        before['generated_at'] = '2026-11-30T09:00:00+08:00'
+        DemoClient(before).preview_exam_change('exam_ml', '2026-12-02T14:00:00+08:00', before['version'], 'n_change')
+        before['pending'][0]['expires_at'] = '2026-11-30T09:30:00+08:00'
+        after = deepcopy(before)
+        after['generated_at'] = '2026-11-30T09:31:00+08:00'
+        after['pending'] = []
+        fake = Mock()
+        fake.is_demo = False
+        fake.snapshot.return_value = before
+        with patch('web.client.make_client', return_value=fake):
+            app = AppTest.from_file(str(APP), default_timeout=45).run()
+            self.assertTrue(any(b.label=='确认本次调整' for b in app.button))
+            fake.snapshot.return_value = after
+            next(b for b in app.button if b.label=='刷新当前数据').click().run()
+            self.assertFalse(app.exception)
+            self.assertTrue(any('草稿已过期' in info.value for info in app.info))
+            self.assertFalse(any(b.label=='确认本次调整' for b in app.button))
+            fake.confirm_action.assert_not_called()
+
+    def test_expired_api_preview_is_explained_and_cannot_be_confirmed(self):
+        state = initial_workspace()
+        state['generated_at'] = '2026-11-30T09:31:00+08:00'
+        from web.client import DemoClient
+        demo = DemoClient(state)
+        demo.preview_exam_change('exam_ml', '2026-12-02T14:00:00+08:00', state['version'], 'n_change')
+        state['pending'][0]['status'] = 'expired'
+        state['pending'][0]['expires_at'] = '2026-11-30T09:30:00+08:00'
+        before = deepcopy(state)
+        fake = Mock()
+        fake.is_demo = False
+        fake.snapshot.return_value = state
+        with patch('web.client.make_client', return_value=fake):
+            app = AppTest.from_file(str(APP), default_timeout=45).run()
+            self.assertFalse(app.exception)
+            self.assertTrue(any('草稿已过期' in info.value for info in app.info))
+            self.assertFalse(any(b.label=='确认本次调整' for b in app.button))
+            fake.confirm_action.assert_not_called()
+            self.assertEqual(state, before)
+
 
 if __name__=='__main__':
     unittest.main()
