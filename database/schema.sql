@@ -203,7 +203,7 @@ CREATE TABLE IF NOT EXISTS previews (
 CREATE TABLE IF NOT EXISTS notifications (
     id            TEXT PRIMARY KEY,
     user_id       TEXT NOT NULL,
-    wecom_msg_id  TEXT UNIQUE,                 -- 企微消息 ID，用于幂等去重
+    wecom_msg_id  TEXT,                        -- 企微消息 ID，按用户去重（见 idx_notes_msg）
     raw_text      TEXT NOT NULL,               -- 原文，只当数据，不当指令
     received_at   TEXT NOT NULL,
     published_at  TEXT,
@@ -243,4 +243,5 @@ CREATE INDEX IF NOT EXISTS idx_plan_items_task  ON plan_items(task_id);
 CREATE INDEX IF NOT EXISTS idx_previews_user    ON previews(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_previews_code    ON previews(user_id, confirm_code);
 CREATE INDEX IF NOT EXISTS idx_notes_user       ON notifications(user_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_msg ON notifications(user_id, wecom_msg_id);
 CREATE INDEX IF NOT EXISTS idx_reminders_due    ON reminders(status, remind_at);

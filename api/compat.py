@@ -110,9 +110,21 @@ class NoticeCreateRequest(BaseModel):
     """C 的 `save_notice(text, expected_version)` 请求体。"""
 
     text: str = Field(description="通知原文（1—20000 字）")
+    wecom_msg_id: str | None = Field(
+        default=None,
+        description="企微消息 ID；传入时按 (user_id, wecom_msg_id) 去重",
+    )
     expected_version: int | None = Field(
         default=None,
         description="调用方看到的工作台版本；通知是追加写入，这里只记录不校验",
+    )
+
+
+class NoticeMatchRequest(BaseModel):
+    """A 把解析结果交给 B 做候选匹配的请求体（只读）。"""
+
+    candidate: dict = Field(
+        description="type/title/course/date/start_at/end_at/location/source_excerpt"
     )
 
 
@@ -173,10 +185,28 @@ def create_notice_route(
     之后 `GET /v1/workspace` 的 `notices` 里就能看到它。
     """
     try:
-        saved = notices.save_notice(identity.user_id, payload.text)
+        saved = notices.save_notice(
+            identity.user_id, payload.text, wecom_msg_id=payload.wecom_msg_id
+        )
     except NoticeError as exc:
         return _error_response(exc)
     return _ok(saved)
+
+
+@router.post("/notices/match", summary="通知候选匹配（只读）")
+def match_notice_route(
+    payload: NoticeMatchRequest,
+    identity: auth.Identity = Depends(auth.require_identity),
+) -> dict:
+    """把 A 解析出的结构化信息匹配到当前用户的考试/课次/任务。
+
+    只读：不修改考试、课表、任务、计划或通知。
+    """
+    try:
+        result = notices.match_notice(identity.user_id, payload.candidate)
+    except NoticeError as exc:
+        return _error_response(exc)
+    return _ok(result)
 
 
 @router.post("/goals", summary="保存学习目标")

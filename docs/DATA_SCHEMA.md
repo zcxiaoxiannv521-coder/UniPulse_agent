@@ -260,14 +260,15 @@ V4 说「初始目标、调整草稿和当前正式计划分开」：目标本�
 |---|---|---|
 | `id` | TEXT | 主键，`nt_` 前缀 |
 | `user_id` | TEXT | 外键 |
-| `wecom_msg_id` | TEXT | **唯一**，幂等去重靠它 |
+| `wecom_msg_id` | TEXT | 可空；与 `user_id` 组成**联合唯一**索引 `idx_notes_msg`，用于按用户幂等去重 |
 | `raw_text` | TEXT | 原文，只当数据 |
 | `received_at` | TEXT | 接收时间 |
 | `published_at` | TEXT | 可得的发布时间，可空 |
 | `parse_json` | TEXT | A 解析出的候选事项 |
 | `status` | TEXT | `parsed` / `needs_clarification` / `applied` / `duplicate` / `ignored` |
 
-`wecom_msg_id` 的唯一约束是「同一条消息再送达不重复建事项」的实现方式。
+`wecom_msg_id` 与 `user_id` 的**联合唯一**约束是「同一条消息再送达不重复建事项」的实现方式；
+不使用全局唯一，避免不同用户的相同消息 ID 互相影响。旧库由 `init_db()` 自动迁移（见 `database/connection.py`）。
 
 ### 3.12 `reminders` 提醒队列
 

@@ -938,3 +938,61 @@ def test_confirm_blocked_after_goal_change(client, db_path):
     assert exam["exam_date"] == "2026-12-04"     # 考试没被改
     assert plan["version"] == 1                  # 计划没被改
     assert preview["status"] == "pending"        # 预览没有被误标 confirmed
+
+
+# ---------------------------------------------------------------- 通知去重与匹配（B2）
+def test_notice_dedupe_via_http(client):
+    first = client.post(
+        "/v1/notices",
+        json={"text": "考试提前到 12-02", "wecom_msg_id": "http-msg-1"},
+        headers=_headers(),
+    ).json()["data"]
+    again = client.post(
+        "/v1/notices",
+        json={"text": "重试内容", "wecom_msg_id": "http-msg-1"},
+        headers=_headers(),
+    ).json()["data"]
+
+    assert first["duplicate"] is False
+    assert again["duplicate"] is True
+    assert again["id"] == first["id"]
+    assert again["text"] == "考试提前到 12-02"
+
+
+def test_notice_without_msg_id_still_works(client):
+    body = client.post(
+        "/v1/notices", json={"text": "普通通知"}, headers=_headers()
+    ).json()["data"]
+
+    assert body["duplicate"] is False
+    assert body["id"].startswith("nt_")
+
+
+def test_notice_match_endpoint(client):
+    resp = client.post(
+        "/v1/notices/match",
+        json={"candidate": {"type": "exam", "title": "机器学习期末考试",
+                            "date": "2026-12-04"}},
+        headers=_headers(),
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert [c["id"] for c in data["candidates"]] == [seed_module.EXAM_ID]
+    assert data["ambiguous"] is False
+
+
+def test_notice_match_requires_auth(client):
+    resp = client.post("/v1/notices/match", json={"candidate": {"type": "exam"}})
+    assert resp.status_code == 401
+
+
+def test_notice_match_rejects_naive_time(client):
+    resp = client.post(
+        "/v1/notices/match",
+        json={"candidate": {"type": "exam", "start_at": "2026-12-04T14:00:00"}},
+        headers=_headers(),
+    )
+
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "INVALID_TIME"
