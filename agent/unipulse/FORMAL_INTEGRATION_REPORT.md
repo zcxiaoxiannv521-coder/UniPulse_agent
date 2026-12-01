@@ -1,6 +1,6 @@
 # A/B 正式接入验收报告
 
-基线：GitHub dev `080ec5d`。工作区：`D:\品言\agent比赛\UniPulse_agent_formal`。分支：`feat/a-backend-api`。
+基线：GitHub dev `080ec5d` + B 任务字段提交 `b3d5c57`（`feature/backend-task-fields`，已在 2026-12-01 合并进本分支）。工作区：`D:\品言\agent比赛\UniPulse_agent_formal`。分支：`feat/a-backend-api`。
 
 ## 1. 修改文件清单
 
@@ -76,8 +76,11 @@ A已反馈当前使用版本的功能完成企微测试。以下自动验收不�
 
 ## 9. 未完成项与接口缺口
 
-- 当前 B workspace.tasks 未返回 detail/due_at。A 保存时已保留完整信息，但重查无法完整显示；不从旧缓存补齐权威数据。需要 B 后续补查询字段，不在本轮改 B/C。
+- ~~B workspace.tasks 未返回 detail/due_at~~：B 已在 `b3d5c57` 补齐工作台任务字段
+  （detail/due_at/estimated/priority/标志/source/时间戳与 `scheduling`），本分支已合并；
+  新增真实 HTTP 测试验证 A 能读到 `detail` 与 `due_at`。A 仍不从旧本地库补齐权威数据。
 - 考试改期 notices→match→previews→confirm、结构化目标、主动提醒均下一阶段；不以本地预览/文字记忆冒充。
+- 仍需真实企微账号 + 团队 B 部署完成联合验收（见第 8 节）。
 - 批量清理过期子事项、detail 中单个截止点删除不在 B 当前任务 API 能力内，本轮明确不执行。
 - 网页备用聊天、免手填凭据登录、自动刷新未在本轮改 C。
 - 云端提供 A 的容器配置，但未构建镜像、购买或部署服务器、配置公网域名。普通用户未来只用企微/网页，维护者负责部署。

@@ -106,6 +106,21 @@ class ActualHTTPTests(unittest.TestCase):
                 self.assertIn('2026-12-06',row['detail'])
         print('REAL_HTTP: identity/create/workspace/progress/time/complete/delete/isolation passed; temporary data only.')
 
+    def test_real_http_workspace_exposes_detail_and_due(self):
+        """B 补齐任务字段后，A 从 workspace 能读到 detail 与 due_at。"""
+        client=self.client()
+        alice=json.dumps(['test-bot','test_alice'])
+        with tempfile.TemporaryDirectory() as directory:
+            store=BackendTaskStore(Path(directory)/'a-state.db','test-bot',client)
+            store.save(alice,'http-fields',[{'title':'字段验收待办','notes':'备注内容',
+                'due_at':'2026-12-02T18:00:00+08:00','estimated_minutes':60}],'')
+            row=next(r for r in client.workspace(alice)['tasks'] if r['title']=='字段验收待办')
+            self.assertEqual(row['detail'],'备注内容')
+            self.assertTrue(row['due_at'].startswith('2026-12-02T18:00'))
+            listed=store.list_tasks(alice,'字段验收待办')['tasks']
+            self.assertEqual(listed[0]['notes'],'备注内容')
+            self.assertTrue(listed[0]['due_at'].startswith('2026-12-02T18:00'))
+
     def test_real_http_planned_task_is_not_deleted(self):
         client=self.client()
         alice=json.dumps(['test-bot','test_alice'])
