@@ -457,7 +457,7 @@ def _match_tasks(db, user_id, title, course, location):
         LEFT JOIN courses c ON c.id = t.course_id
         LEFT JOIN goals g ON g.id = t.goal_id
         LEFT JOIN exams e ON e.id = g.exam_id
-        WHERE t.user_id = ?
+        WHERE t.user_id = ? AND t.deleted_at IS NULL
         """,
         (user_id,),
     ).fetchall()

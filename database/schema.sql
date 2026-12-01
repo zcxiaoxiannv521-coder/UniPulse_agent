@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     status            TEXT NOT NULL DEFAULT 'todo'
                       CHECK (status IN ('todo', 'doing', 'done')),
     source            TEXT NOT NULL DEFAULT 'manual', -- manual / wecom
+    deleted_at        TEXT,                    -- 软删除时间；非空表示已删除
     created_at        TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     updated_at        TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,

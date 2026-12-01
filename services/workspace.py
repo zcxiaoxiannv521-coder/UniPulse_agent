@@ -231,7 +231,7 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
             SELECT id, goal_id, course_id, title, detail, due_at, estimated_minutes,
                    remaining_minutes, priority, is_optional, splittable, status,
                    created_at, updated_at
-            FROM tasks WHERE user_id = ?
+            FROM tasks WHERE user_id = ? AND deleted_at IS NULL
             ORDER BY due_at IS NULL, due_at, priority, title
             """,
             (user_id,),

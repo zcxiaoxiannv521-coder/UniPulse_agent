@@ -122,6 +122,16 @@ def _migrate_plans_goal_version(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def _migrate_tasks_deleted_at(conn: sqlite3.Connection) -> bool:
+    """给旧库 tasks 表补 deleted_at 列（软删除）。"""
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info('tasks')")]
+    if "deleted_at" in columns:
+        return False
+    with conn:
+        conn.execute("ALTER TABLE tasks ADD COLUMN deleted_at TEXT")
+    return True
+
+
 def init_db(db_path: str | Path = DB_PATH) -> Path:
     """执行 schema.sql，建好所有表（已存在则跳过），并迁移旧结构。"""
     conn = get_connection(db_path)
@@ -130,6 +140,7 @@ def init_db(db_path: str | Path = DB_PATH) -> Path:
             conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
         _migrate_notifications_msg_unique(conn)
         _migrate_plans_goal_version(conn)
+        _migrate_tasks_deleted_at(conn)
     finally:
         conn.close()
     return Path(db_path)

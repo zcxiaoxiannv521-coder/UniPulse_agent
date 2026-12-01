@@ -127,6 +127,7 @@ def _load_tasks(conn: sqlite3.Connection, user_id: str, goal_id: str) -> list[di
                priority, is_optional, splittable, status
         FROM tasks
         WHERE user_id = ? AND goal_id = ? AND status <> 'done'
+          AND deleted_at IS NULL
         ORDER BY id
         """,
         (user_id, goal_id),

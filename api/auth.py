@@ -37,6 +37,7 @@ from fastapi import Header, Query
 ENV_AUTH_MODE = "UNIPULSE_AUTH_MODE"
 ENV_TOKEN_SECRET = "UNIPULSE_TOKEN_SECRET"
 ENV_TOKEN_TTL_MINUTES = "UNIPULSE_DASHBOARD_TOKEN_TTL_MINUTES"
+ENV_AGENT_SECRET = "UNIPULSE_AGENT_SECRET"
 
 MODE_DEMO = "demo"
 MODE_PRODUCTION = "production"
@@ -45,6 +46,8 @@ VALID_MODES = (MODE_DEMO, MODE_PRODUCTION)
 ISSUER = "unipulse"
 DEFAULT_TTL_MINUTES = 120
 PRODUCTION_SECRET_MIN_LENGTH = 32
+AGENT_SECRET_MIN_LENGTH = 32
+AGENT_TOKEN_TTL_MINUTES = 15
 CLOCK_SKEW_SECONDS = 300
 
 # 仅演示模式使用。正式模式如果用它，启动直接报错（见 get_secret）。
@@ -59,6 +62,15 @@ class AuthError(Exception):
         self.message = message
         self.reason = reason
         self.code = "UNAUTHORIZED"
+
+
+class AgentAuthError(Exception):
+    """Agent 服务身份认证失败（独立于用户 Token）。"""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
 
 
 class AuthConfigError(RuntimeError):
@@ -109,6 +121,39 @@ def get_secret(mode: str | None = None) -> str:
             f"{ENV_TOKEN_SECRET} 太短（{len(secret)} 位），至少需要 {PRODUCTION_SECRET_MIN_LENGTH} 位。"
         )
     return secret
+
+
+def get_agent_secret() -> str:
+    """Agent 服务端密钥；未配置或过短都明确报错。"""
+    raw = (os.environ.get(ENV_AGENT_SECRET) or "").strip()
+    if not raw:
+        raise AuthConfigError(
+            f"{ENV_AGENT_SECRET} 未配置。Agent 换取身份需要服务端密钥（至少 "
+            f"{AGENT_SECRET_MIN_LENGTH} 位随机字符）。"
+        )
+    if len(raw) < AGENT_SECRET_MIN_LENGTH:
+        raise AuthConfigError(
+            f"{ENV_AGENT_SECRET} 太短（{len(raw)} 位），至少需要 {AGENT_SECRET_MIN_LENGTH} 位。"
+        )
+    return raw
+
+
+def verify_agent_secret(provided: str | None) -> None:
+    """校验 Agent 服务身份；错误统一抛 AgentAuthError。"""
+    try:
+        expected = get_agent_secret()
+    except AuthConfigError as exc:
+        raise AgentAuthError("AGENT_SECRET_NOT_CONFIGURED", str(exc)) from exc
+
+    candidate = (provided or "").strip()
+    if not candidate or not hmac.compare_digest(candidate, expected):
+        raise AgentAuthError("INVALID_AGENT_SECRET", "Agent 服务身份认证失败")
+
+
+def issue_agent_token(user_id: str) -> tuple[str, int]:
+    """签发短期 Token（15 分钟），mode 跟随当前后端配置。"""
+    ttl = AGENT_TOKEN_TTL_MINUTES
+    return create_token(user_id, ttl_minutes=ttl), ttl * 60
 
 
 def get_token_ttl_minutes() -> int:

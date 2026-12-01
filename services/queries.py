@@ -127,6 +127,18 @@ def _normalize_time(text: str | None) -> str | None:
     return parsed.isoformat() if parsed else text
 
 
+def get_user_by_wecom(
+    wecom_userid: str, *, conn: sqlite3.Connection | None = None
+) -> dict | None:
+    """按企业微信 UserID 查绑定用户；未绑定或不存在返回 None。"""
+    with _connection(conn) as db:
+        row = db.execute(
+            "SELECT id, name FROM users WHERE wecom_userid = ?",
+            (wecom_userid,),
+        ).fetchone()
+    return {"id": row["id"], "name": row["name"]} if row else None
+
+
 def plan_needs_adjustment(
     goal_id: str | None,
     plan_goal_version: int | None,
@@ -255,7 +267,7 @@ def _tasks(conn: sqlite3.Connection, user_id: str, include_done: bool = False) -
                t.is_optional, t.splittable, t.status, t.source
         FROM tasks t
         LEFT JOIN courses c ON c.id = t.course_id AND c.user_id = t.user_id
-        WHERE t.user_id = ?
+        WHERE t.user_id = ? AND t.deleted_at IS NULL
     """
     params: list[Any] = [user_id]
     if not include_done:

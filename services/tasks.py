@@ -29,12 +29,18 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
+from datetime import date, datetime
 
 from services import clock
 from services.queries import _connection, _load_user, _normalize_time
 
 MAX_MINUTES = 10080          # 与 C 的前端限制一致（一周分钟数）
 MAX_FEEDBACK_LENGTH = 500
+MAX_TITLE_LENGTH = 120       # 与 A 的任务标题上限一致
+MAX_DETAIL_LENGTH = 2000
+MAX_ESTIMATED_MINUTES = 1440
+MAX_REMAINING_MINUTES = 2880
+TASK_SOURCES = ("manual", "wecom")
 
 # C 可能发 partial；数据库只接受 todo/doing/done
 INPUT_STATUSES = ("todo", "doing", "partial", "done")
@@ -52,7 +58,8 @@ class TaskError(Exception):
 
 def _load_task(db: sqlite3.Connection, user_id: str, task_id: str) -> sqlite3.Row:
     row = db.execute(
-        "SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user_id)
+        "SELECT * FROM tasks WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+        (task_id, user_id),
     ).fetchone()
     if row is None:
         raise TaskError("TASK_NOT_FOUND", f"任务 {task_id!r} 不存在或不属于当前用户")
@@ -105,6 +112,292 @@ def _task_view(row: sqlite3.Row, actual_minutes: int, feedback: str | None) -> d
         "actual_minutes": actual_minutes,
         "feedback": feedback or "",
     }
+
+
+def _clean_text(value, field: str, max_length: int, *, required: bool = False) -> str | None:
+    if value is None:
+        if required:
+            raise TaskError("INVALID_TITLE", f"{field} 不能为空")
+        return None
+    if not isinstance(value, str):
+        code = "INVALID_TITLE" if field == "title" else "INVALID_ARGUMENT"
+        raise TaskError(code, f"{field} 必须是文本")
+    text = value.strip()
+    if not text:
+        if required:
+            raise TaskError("INVALID_TITLE", f"{field} 不能为空")
+        return None
+    if len(text) > max_length:
+        code = "INVALID_TITLE" if field == "title" else "INVALID_ARGUMENT"
+        raise TaskError(code, f"{field} 不能超过 {max_length} 字")
+    return text
+
+
+def _validate_due_at(value) -> str | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise TaskError("INVALID_DUE_AT", "due_at 必须是文本")
+    text = value.strip()
+    if len(text) == 10:
+        try:
+            date.fromisoformat(text)
+        except ValueError as exc:
+            raise TaskError("INVALID_DUE_AT", "due_at 的日期格式应为 YYYY-MM-DD") from exc
+        return text
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise TaskError(
+            "INVALID_DUE_AT", "due_at 需要 YYYY-MM-DD 或带时区的 ISO 8601"
+        ) from exc
+    if parsed.tzinfo is None:
+        raise TaskError("INVALID_DUE_AT", "due_at 带时间时必须包含时区，例如 +08:00")
+    return text
+
+
+def _require_int(value, field: str, minimum: int, maximum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TaskError("INVALID_ARGUMENT", f"{field} 必须是整数")
+    if value < minimum or value > maximum:
+        raise TaskError(
+            "INVALID_ARGUMENT", f"{field} 必须在 {minimum}—{maximum} 之间"
+        )
+    return value
+
+
+def _require_flag(value, field: str) -> bool:
+    if not isinstance(value, bool):
+        raise TaskError("INVALID_ARGUMENT", f"{field} 必须是布尔值")
+    return value
+
+
+def _full_task_view(row: sqlite3.Row, actual_minutes: int) -> dict:
+    return {
+        "id": row["id"],
+        "goal_id": row["goal_id"],
+        "title": row["title"],
+        "detail": row["detail"] or "",
+        "due_at": row["due_at"],
+        "estimated_minutes": (
+            int(row["estimated_minutes"]) if row["estimated_minutes"] is not None else None
+        ),
+        "remaining_minutes": int(row["remaining_minutes"] or 0),
+        "actual_minutes": actual_minutes,
+        "priority": int(row["priority"]),
+        "is_optional": bool(row["is_optional"]),
+        "splittable": bool(row["splittable"]),
+        "status": row["status"],
+        "source": row["source"],
+    }
+
+
+def create_task(
+    user_id: str,
+    payload: dict,
+    *,
+    conn: sqlite3.Connection | None = None,
+) -> dict:
+    """创建一条正式任务（写入团队数据库）。
+
+    只接受用户明确提供的字段；所有查询与写入都限定当前 user_id。
+    """
+    if not isinstance(payload, dict):
+        raise TaskError("INVALID_ARGUMENT", "payload 必须是对象")
+
+    title = _clean_text(payload.get("title"), "title", MAX_TITLE_LENGTH, required=True)
+    detail = _clean_text(payload.get("detail"), "detail", MAX_DETAIL_LENGTH)
+    due_at = _validate_due_at(payload.get("due_at"))
+
+    estimated = payload.get("estimated_minutes")
+    if estimated is not None:
+        estimated = _require_int(
+            estimated, "estimated_minutes", 1, MAX_ESTIMATED_MINUTES
+        )
+    remaining = payload.get("remaining_minutes")
+    if remaining is None:
+        remaining = estimated or 0
+    else:
+        remaining = _require_int(
+            remaining, "remaining_minutes", 0, MAX_REMAINING_MINUTES
+        )
+
+    priority = payload.get("priority", 2)
+    priority = _require_int(priority, "priority", 1, 3)
+
+    is_optional = payload.get("is_optional", False)
+    is_optional = _require_flag(is_optional, "is_optional")
+    splittable = payload.get("splittable", True)
+    splittable = _require_flag(splittable, "splittable")
+
+    requested_goal = payload.get("goal_id")
+    goal_id = (
+        _clean_text(requested_goal, "goal_id", 64)
+        if requested_goal is not None
+        else None
+    )
+
+    source = payload.get("source") or "manual"
+    if source not in TASK_SOURCES:
+        raise TaskError(
+            "INVALID_ARGUMENT", "source 只能是 manual 或 wecom"
+        )
+
+    task_id = f"tk_{secrets.token_hex(6)}"
+    now = clock.get_now()
+
+    with _connection(conn) as db:
+        try:
+            _load_user(db, user_id)
+        except Exception as exc:                      # queries.UserNotFoundError
+            raise TaskError("USER_NOT_FOUND", f"用户 {user_id!r} 不存在") from exc
+        scheduling = {"eligible": False, "reason": "NO_ACTIVE_GOAL", "goal_id": None}
+        if goal_id is not None:
+            goal = db.execute(
+                "SELECT id, status FROM goals WHERE id = ? AND user_id = ?",
+                (goal_id, user_id),
+            ).fetchone()
+            if goal is None:
+                raise TaskError(
+                    "INVALID_GOAL", f"目标 {goal_id!r} 不存在或不属于当前用户"
+                )
+            scheduling = {
+                "eligible": goal["status"] == "active",
+                "reason": "EXPLICIT_GOAL" if goal["status"] == "active" else "GOAL_NOT_ACTIVE",
+                "goal_id": goal_id,
+            }
+        else:
+            active_goals = db.execute(
+                "SELECT id FROM goals WHERE user_id = ? AND status = 'active' ORDER BY id",
+                (user_id,),
+            ).fetchall()
+            if len(active_goals) == 1:
+                goal_id = active_goals[0]["id"]
+                scheduling = {
+                    "eligible": True,
+                    "reason": "AUTO_ACTIVE_GOAL",
+                    "goal_id": goal_id,
+                }
+            elif len(active_goals) > 1:
+                scheduling = {
+                    "eligible": False,
+                    "reason": "MULTIPLE_ACTIVE_GOALS",
+                    "goal_id": None,
+                }
+            else:
+                scheduling = {
+                    "eligible": False,
+                    "reason": "NO_ACTIVE_GOAL",
+                    "goal_id": None,
+                }
+
+        with db:
+            db.execute(
+                """
+                INSERT INTO tasks (id, user_id, goal_id, title, detail, due_at,
+                                   estimated_minutes, remaining_minutes, priority,
+                                   is_optional, splittable, status, source,
+                                   created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)
+                """,
+                (
+                    task_id,
+                    user_id,
+                    goal_id,
+                    title,
+                    detail,
+                    due_at,
+                    estimated,
+                    remaining,
+                    priority,
+                    1 if is_optional else 0,
+                    1 if splittable else 0,
+                    source,
+                    now.isoformat(),
+                    now.isoformat(),
+                ),
+            )
+        row = _load_task(db, user_id, task_id)
+        actual = _actual_minutes(db, user_id, task_id)
+
+    message = (
+        "任务已创建，并关联到目标，可参与排程。"
+        if scheduling["eligible"]
+        else "任务已创建，但未关联有效目标，暂不会进入排程。"
+    )
+    return {
+        "task": _full_task_view(row, actual),
+        "scheduling": scheduling,
+        "message": message,
+    }
+
+
+def delete_task(
+    user_id: str,
+    task_id: str,
+    *,
+    conn: sqlite3.Connection | None = None,
+) -> dict:
+    """软删除任务：保留历史（计划块、用时/反馈记录），workspace 不再展示。"""
+    with _connection(conn) as db:
+        try:
+            _load_user(db, user_id)
+        except Exception as exc:                      # queries.UserNotFoundError
+            raise TaskError("USER_NOT_FOUND", f"用户 {user_id!r} 不存在") from exc
+        row = db.execute(
+            "SELECT id, deleted_at FROM tasks WHERE id = ? AND user_id = ?",
+            (task_id, user_id),
+        ).fetchone()
+        if row is None:
+            raise TaskError(
+                "TASK_NOT_FOUND", f"任务 {task_id!r} 不存在或不属于当前用户"
+            )
+        if row["deleted_at"]:
+            return {
+                "task_id": task_id,
+                "deleted": True,
+                "already_deleted": True,
+                "message": "任务已经删除过，没有重复操作。",
+            }
+
+        now = clock.get_now()
+        blocks = db.execute(
+            """
+            SELECT pi.start_at
+            FROM plan_items pi
+            JOIN plans p ON p.id = pi.plan_id
+            WHERE p.user_id = ? AND p.status = 'confirmed' AND pi.task_id = ?
+            """,
+            (user_id, task_id),
+        ).fetchall()
+        future = 0
+        for block in blocks:
+            try:
+                start = datetime.fromisoformat(block["start_at"])
+            except (TypeError, ValueError):
+                continue
+            if start > now:
+                future += 1
+        if future:
+            raise TaskError(
+                "TASK_IN_PLAN",
+                f"任务已排入当前正式计划（{future} 个未来时间块），"
+                "请先完成、调整计划或重新生成计划后再删除",
+            )
+
+        with db:
+            db.execute(
+                "UPDATE tasks SET deleted_at = ?, "
+                "updated_at = datetime('now', 'localtime') "
+                "WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                (now.isoformat(), task_id, user_id),
+            )
+        return {
+            "task_id": task_id,
+            "deleted": True,
+            "already_deleted": False,
+            "message": "任务已删除；已有计划块和用时记录保留。",
+        }
 
 
 def record_progress(

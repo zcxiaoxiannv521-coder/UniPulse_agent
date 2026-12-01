@@ -17,12 +17,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from api import auth
-from services import classes, goals, notices, preview, scheduler, tasks, workspace
+from services import classes, goals, notices, preview, queries, scheduler, tasks, workspace
 from services.notices import NoticeError
 from services.classes import ClassError
 from services.goals import GoalError
@@ -60,6 +60,11 @@ _STATUS_BY_CODE = {
     "NOTICE_TOO_LONG": 422,
     "TASK_NOT_FOUND": 404,
     "TASK_ALREADY_DONE": 409,
+    "TASK_IN_PLAN": 409,
+    "USER_NOT_BOUND": 404,
+    "INVALID_AGENT_SECRET": 401,
+    "AGENT_SECRET_NOT_CONFIGURED": 503,
+    "TOKEN_SECRET_NOT_CONFIGURED": 503,
     "INVALID_STATUS": 422,
     "INVALID_REMAINING": 422,
     "INVALID_ACTUAL": 422,
@@ -156,6 +161,27 @@ class TaskProgressRequest(BaseModel):
     expected_version: int | None = Field(default=None, description="工作台版本，仅记录")
 
 
+class AgentIdentityRequest(BaseModel):
+    """Agent 服务换取用户短期 Token 的请求体。"""
+
+    wecom_userid: str = Field(description="企业微信 UserID（只用于查绑定，不是 user_id）")
+
+
+class TaskCreateRequest(BaseModel):
+    """A/B 创建正式任务的请求体。"""
+
+    title: str = Field(description="任务标题（1—120 字）")
+    detail: str | None = Field(default=None, description="补充说明（≤2000 字）")
+    due_at: str | None = Field(default=None, description="YYYY-MM-DD 或带时区的 ISO 8601")
+    estimated_minutes: int | None = Field(default=None, description="预计总耗时（1—1440）")
+    remaining_minutes: int | None = Field(default=None, description="剩余耗时（0—2880，默认同预计）")
+    priority: int | None = Field(default=None, description="优先级 1/2/3，默认 2")
+    is_optional: bool | None = Field(default=None, description="是否选做，默认 false")
+    splittable: bool | None = Field(default=None, description="是否可拆分，默认 true")
+    goal_id: str | None = Field(default=None, description="可选：关联目标（须属于当前用户）")
+    source: str | None = Field(default=None, description="manual / wecom，默认 manual")
+
+
 class TaskTimeRequest(BaseModel):
     """C 的 record_time 请求体（累计实际用时，覆盖式上报）。"""
 
@@ -234,6 +260,66 @@ def add_class_route(
     try:
         result = classes.add_class(identity.user_id, payload.payload)
     except ClassError as exc:
+        return _error_response(exc)
+    return _ok(result)
+
+
+@router.post("/agent/identity", summary="Agent 换取用户短期 Token")
+def agent_identity_route(
+    payload: AgentIdentityRequest,
+    x_agent_secret: str | None = Header(default=None, alias="X-Agent-Secret"),
+) -> dict:
+    """用服务端密钥把企微 UserID 换成该用户的 15 分钟短期 Token。
+
+    - 请求体不接受 user_id；身份只来自 users.wecom_userid 的唯一映射
+    - 未配置/过短的 AGENT_SECRET 返回 503，不会使用任何默认密钥
+    """
+    try:
+        auth.verify_agent_secret(x_agent_secret)
+    except auth.AgentAuthError as exc:
+        status = 503 if exc.code == "AGENT_SECRET_NOT_CONFIGURED" else 401
+        return _fail(status, exc.code, exc.message)
+
+    wecom_userid = payload.wecom_userid.strip()
+    if not wecom_userid or len(wecom_userid) > 128:
+        return _fail(422, "INVALID_ARGUMENT", "wecom_userid 不能为空且不超过 128 字")
+
+    user = queries.get_user_by_wecom(wecom_userid)
+    if user is None:
+        return _fail(404, "USER_NOT_BOUND", "该企业微信用户尚未绑定系统账号")
+
+    try:
+        token, expires_in = auth.issue_agent_token(user["id"])
+    except auth.AuthConfigError as exc:
+        return _fail(503, "TOKEN_SECRET_NOT_CONFIGURED", str(exc))
+
+    return _ok({"user_id": user["id"], "token": token, "expires_in": expires_in})
+
+
+@router.post("/tasks", summary="创建任务")
+def create_task_route(
+    payload: TaskCreateRequest,
+    identity: auth.Identity = Depends(auth.require_identity),
+) -> dict:
+    """把用户明确的任务写入团队数据库；身份只来自 Token。"""
+    try:
+        result = tasks.create_task(
+            identity.user_id, payload.model_dump(exclude_none=True)
+        )
+    except TaskError as exc:
+        return _error_response(exc)
+    return _ok(result)
+
+
+@router.delete("/tasks/{task_id}", summary="删除任务（软删除）")
+def delete_task_route(
+    task_id: str,
+    identity: auth.Identity = Depends(auth.require_identity),
+) -> dict:
+    """软删除当前用户的任务；计划块与用时记录保留，重复删除幂等。"""
+    try:
+        result = tasks.delete_task(identity.user_id, task_id)
+    except TaskError as exc:
         return _error_response(exc)
     return _ok(result)
 
