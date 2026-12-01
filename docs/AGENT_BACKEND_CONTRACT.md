@@ -345,7 +345,7 @@ HTTP 层统一返回：
   → A 解析（A 的职责）
   → A 调 POST /v1/notices/match；缺字段或多候选时先追问，确认对象与新时间
   → A 调 POST /v1/previews 生成草稿，拿到 preview_id + confirm_code
-  → A 回复用户："已生成调整草稿：考试提前到 12-02，缺口 80 分钟。回复 T01 确认，或忽略取消。"
+  → A 回复用户："已生成调整草稿：考试提前到 12-02；必做任务无缺口，选做任务「模拟练习」有 80 分钟未排入计划。回复 T01 确认，或忽略取消。"
   → 用户回 "确认" / "T01" / "好"
   → A 调 POST /v1/actions/{preview_id}/confirm，带 confirm_code
   → B 在单事务里：更新考试、写新计划（version+1）、旧计划 superseded、失效旧提醒
