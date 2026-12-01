@@ -50,14 +50,22 @@
       ]
     },
     "remaining": [
-      "repeat import UI",
-      "conflict blocked UI",
       "disconnect recovery UI",
       "cross-user isolation UI"
     ],
     "followup_attempt": {
       "operation": "connect to existing local acceptance tab",
       "result": "30-second connection timeout; no automated browser interaction completed"
+    },
+    "repeat_import": {
+      "status": "passed_user_verified",
+      "evidence": "User screenshots show preview new_count=0, duplicate_count=20, conflict_count=0 and confirmation created_count=0, skipped_count=20.",
+      "boundary": "User supplied preview and confirmation screenshots; no separate post-confirm database count was obtained in this manual step."
+    },
+    "conflict_blocking": {
+      "status": "passed_user_verified",
+      "evidence": "User screenshots show new_count=0, duplicate_count=16, conflict_count=4; explicit time-conflict warning and disabled confirm-import button.",
+      "boundary": "UI blocking verified from user screenshots; no attempt to bypass the disabled button was made."
     }
   },
   "publication": {
