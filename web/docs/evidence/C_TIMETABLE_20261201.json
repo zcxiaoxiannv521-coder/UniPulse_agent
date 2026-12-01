@@ -5,13 +5,13 @@
   "backend_base": "daede3f5bd8be86e4d309bc0316958ea20f84de0",
   "automated": {
     "command": "python -m pytest -q",
-    "passed": 471,
+    "passed": 474,
     "subtests_passed": 7,
     "warnings": 3,
-    "added_cases": 38,
+    "added_cases": 41,
     "mock_and_state_cases": 33,
     "apptest_mock_cases": 3,
-    "real_tcp_http_cases": 2
+    "real_tcp_http_cases": 5
   },
   "real_http": {
     "transport": "127.0.0.1 TCP/Uvicorn, random port",
@@ -28,18 +28,40 @@
       "expired preview queried and rejected",
       "other user cannot read or confirm",
       "workspace refreshed with imported classes and teacher",
-      "new conflict after preview does not write or claim success"
+      "new conflict after preview does not write or claim success",
+      "confirmation response dropped after real database commit; original ID lookup recovers 20 created",
+      "confirmation response and first lookup dropped; later query recovers without reposting",
+      "confirmation dropped before forwarding; no writes, no success, no automatic retry"
     ]
   },
   "browser": {
-    "status": "blocked",
+    "status": "partial_user_verified",
     "attempts": 3,
     "reason": "CUA connection timed out after 30 seconds; no browser operations or screenshots completed",
     "local_web_health": "ok",
-    "manual_checklist": "web/docs/C_TIMETABLE_IMPORT_20261201.md"
+    "manual_checklist": "web/docs/C_TIMETABLE_IMPORT_20261201.md",
+    "normal_import": {
+      "status": "passed_user_verified",
+      "evidence": "User screenshots show imported timetable for Sep 7 data structures and Sep 9 college English; user explicitly confirmed courses remain after refresh.",
+      "checks": [
+        "preview/confirmation output visible",
+        "imported historical week displayed",
+        "refresh preserves saved classes"
+      ]
+    },
+    "remaining": [
+      "repeat import UI",
+      "conflict blocked UI",
+      "disconnect recovery UI",
+      "cross-user isolation UI"
+    ],
+    "followup_attempt": {
+      "operation": "connect to existing local acceptance tab",
+      "result": "30-second connection timeout; no automated browser interaction completed"
+    }
   },
   "publication": {
-    "pushed": false,
+    "initial_github_commit": "923b9cf039f7fe94b9f21b0013f55ad046778a4a",
     "merged": false,
     "deployed": false
   },
