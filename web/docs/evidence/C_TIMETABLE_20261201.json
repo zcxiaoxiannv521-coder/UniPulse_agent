@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-01",
+  "branch": "feat/c-timetable-import-20261201",
+  "dev_base": "b850f019dbf6ea94860677af307c3f8785aaf60d",
+  "backend_base": "daede3f5bd8be86e4d309bc0316958ea20f84de0",
+  "automated": {
+    "command": "python -m pytest -q",
+    "passed": 471,
+    "subtests_passed": 7,
+    "warnings": 3,
+    "added_cases": 38,
+    "mock_and_state_cases": 33,
+    "apptest_mock_cases": 3,
+    "real_tcp_http_cases": 2
+  },
+  "real_http": {
+    "transport": "127.0.0.1 TCP/Uvicorn, random port",
+    "database": "temporary isolated SQLite",
+    "parser": "A real timetable_parser.py",
+    "sample": "demo/timetable_samples/sample_2026_fall.doc",
+    "expected_unique_courses": 2,
+    "expected_sessions": 20,
+    "checks": [
+      "preview does not write classes",
+      "confirm creates 20",
+      "repeat confirmation does not duplicate",
+      "reupload skips 20 duplicates",
+      "expired preview queried and rejected",
+      "other user cannot read or confirm",
+      "workspace refreshed with imported classes and teacher",
+      "new conflict after preview does not write or claim success"
+    ]
+  },
+  "browser": {
+    "status": "blocked",
+    "attempts": 3,
+    "reason": "CUA connection timed out after 30 seconds; no browser operations or screenshots completed",
+    "local_web_health": "ok",
+    "manual_checklist": "web/docs/C_TIMETABLE_IMPORT_20261201.md"
+  },
+  "publication": {
+    "pushed": false,
+    "merged": false,
+    "deployed": false
+  },
+  "privacy": "No real uploaded timetable or credentials included in this evidence."
+}

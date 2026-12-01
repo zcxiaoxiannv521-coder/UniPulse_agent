@@ -97,3 +97,16 @@ capacity 可选；若提供，须是非负整数且 required=kept+unplaced。bas
 4. 确认后重查同一份数据，观察真实新版本/待调整状态和提醒失效；失败无半套更新。
 5. 真实时间缺口与协商随截止、允许时段、必做/选做范围变化，不使用固定演示台词。
 6. 异步 run 协议、登录绑定方式和部署地址由 A/B 确定后再接；当前不伪造运行过程或手机联调结果。
+
+## Word 课表上传适配（2026-12-01）
+
+本轮以 B `feature/backend-timetable-import@daede3f` 为准，最终字段和错误码见 [B 课表导入契约](../docs/TIMETABLE_IMPORT.md)。
+
+- `ApiClient.preview_timetable(filename, bytes, first_week_monday)`：multipart POST `/v1/timetables/preview`，60秒超时。
+- `ApiClient.get_timetable(preview_id)`：GET `/v1/timetables/{preview_id}`，供重新核对状态。
+- `ApiClient.confirm_timetable(preview_id)`：无 body 的 POST `/v1/timetables/{preview_id}/confirm`，60秒超时，一次批量请求。
+- 三者均使用当前用户 Bearer Token，不传 user_id。不会自动重试写请求。
+- `preview_id` 与确认结果 `import_id` 必须一致；非法/缺失统计不展示成功。
+- 响应为 B 的 `{ok:true,data:{...}}`；没有额外取消接口。成功后再次读取 workspace。
+
+页面状态及测试边界见 [C 交付记录](docs/C_TIMETABLE_IMPORT_20261201.md)。

@@ -17,6 +17,8 @@ from web.client import (ClientError, TZ, initial_workspace, make_client,
                         parse_time, week_bounds, workspace_now)
 from web.view_model import agenda_for_day, plan_is_current
 from web.i18n import status_label, system_text, change_value
+from web.timetable import bind_session
+from web.timetable_ui import render_import
 
 st.set_page_config(page_title="中大校园工作台", page_icon="🎓", layout="wide", initial_sidebar_state="expanded")
 st.html("<script>" + (Path(__file__).parent / "assets" / "zh-CN.js").read_text(encoding="utf-8") + "</script>", unsafe_allow_javascript=True)
@@ -79,6 +81,7 @@ if api_mode and not st.session_state.get("api_token") and not (os.getenv("UNIPUL
     st.stop()
 try:
     client = make_client(st.session_state)
+    bind_session(st.session_state, client)
     workspace = client.snapshot()
 except ClientError as exc:
     st.error(system_text(exc))
@@ -212,8 +215,8 @@ def render_agenda(day):
         st.markdown(f'<div class="agenda-card{css}"><div class="meta">{parse_time(r["start_at"]).astimezone(TZ):%H:%M}{end} · {escape(r["kind"])}</div><strong>{escape(r["title"])}</strong><p>{escape(system_text(r["detail"]))} · {escape(r["status"])}</p></div>', unsafe_allow_html=True)
 
 
-def week_table():
-    monday, _ = week_bounds(today)
+def week_table(anchor=None):
+    monday, _ = week_bounds(anchor or today)
     days = [monday+timedelta(days=i) for i in range(7)]
     st.caption(f"{days[0]:%m 月 %d 日} 至 {days[-1]:%m 月 %d 日} · 具体日期课程")
     heads = '<th>时间</th>'+''.join(f'<th class="{"today" if d==today else ""}">{WEEKDAYS[d.weekday()]}<br>{d:%m.%d}</th>' for d in days)
@@ -384,7 +387,11 @@ if page == "首页":
 elif page == "课表":
     st.title("我的课表")
     st.caption("具体日期课表与当天安排，课程不会自动扩散为每周重复。")
-    week_table()
+    render_import(client)
+    st.divider()
+    st.subheader("按周查看课表")
+    view_week = st.date_input("查看所在周", today, key="tt_view_week")
+    week_table(view_week)
     left,right = st.columns([1.4,1])
     with left:
         st.subheader("当天安排")
