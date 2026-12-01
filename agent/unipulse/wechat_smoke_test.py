@@ -14,9 +14,11 @@ def main():
         from llm_client import ModelRequestError
         from model_config import get_model_config
         from conversation_store import ConversationStore, conversation_scope
-        from task_store import TaskStore
+        from task_store import TaskStore, TaskValidationError
         from backend_task_store import create_task_store
         from agent_tools import AgentHarness, AgentReply
+        from timetable_import import TimetableImporter
+        from wechat_files import SafeSDKLogger, handle_timetable_file
     except ModuleNotFoundError:
         raise SystemExit("缺少依赖，请先按 README.md 安装 requirements.txt。")
 
@@ -47,12 +49,13 @@ def main():
     elif runtime_name != "native":
         raise SystemExit("AGENT_RUNTIME 请填写 native 或 langchain。")
 
-    client = WSClient(WSClientOptions(bot_id=bot_id, secret=secret))
+    client = WSClient(WSClientOptions(bot_id=bot_id, secret=secret, logger=SafeSDKLogger()))
     model_lock = asyncio.Semaphore(1)
     try:
         memory = ConversationStore(Path(__file__).parent / "data" / "conversations.sqlite3")
         tasks = create_task_store(Path(__file__).parent / "data" / "tasks.sqlite3", bot_id)
         agent = AgentHarness(tasks, runtime=runtime)
+        timetable = TimetableImporter(tasks)
     except (OSError, sqlite3.Error):
         raise SystemExit("无法打开本地数据，请检查 unipulse/data 文件夹的读写权限。")
     except ValueError as error:
@@ -65,6 +68,10 @@ def main():
         print("任务数据：B 正式 HTTP API；主动提醒本轮未启用。", flush=True)
         if model_config.provider == "deepseek":
             print("DeepSeek API 按用量计费；已关闭思考模式，保留对话记忆和业务工具。", flush=True)
+
+    @client.on("message.file")
+    async def on_file(frame):
+        await handle_timetable_file(client,frame,bot_id,timetable,model_lock,generate_req_id('stream'))
 
     @client.on("message.text")
     async def on_text(frame):
@@ -86,6 +93,20 @@ def main():
             if not isinstance(message_id, str) or not message_id:
                 message_id = uuid4().hex
             async with model_lock:
+                if text.strip().startswith('课表起始'):
+                    last_import_update=0.0
+                    async def import_progress(content):
+                        nonlocal last_import_update
+                        if time.monotonic()-last_import_update>=2:
+                            await client.reply_stream(frame,stream_id,content,False)
+                            last_import_update=time.monotonic()
+                    try:
+                        reply=await timetable.command(scope,text,import_progress)
+                    except TaskValidationError as error:
+                        reply=str(error)
+                    if reply is not None:
+                        await client.reply_stream(frame,stream_id,reply,True)
+                        return
                 if text in {"清空记忆", "清空对话", "新对话"}:
                     memory.clear(scope)
                     tasks.cancel_pending(scope)

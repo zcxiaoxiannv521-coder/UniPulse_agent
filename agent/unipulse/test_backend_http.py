@@ -137,6 +137,27 @@ class ActualHTTPTests(unittest.TestCase):
             self.client('wrong-but-long-enough-secret-123456').workspace(json.dumps(['test-bot','test_alice']))
         self.assertEqual((exc.exception.status,exc.exception.code),(401,'INVALID_AGENT_SECRET'))
 
+    def test_real_http_timetable_import_is_visible_to_workspace(self):
+        import asyncio
+        from timetable_import import TimetableImporter
+        from test_timetable_import import sample
+        client=self.client()
+        scope=json.dumps(['test-bot','test_bob'])
+        with tempfile.TemporaryDirectory() as directory:
+            store=BackendTaskStore(Path(directory)/'a-state.db','test-bot',client)
+            importer=TimetableImporter(store)
+            async def execute():
+                await importer.receive(sample(),'测试课表.doc',scope)
+                result=await importer.command(scope,'课表起始 2026-09-07')
+                self.assertIn('新增2次',result)
+                result=await importer.receive(sample(),'再次发送.doc',scope)
+                self.assertIn('跳过2次',result)
+            asyncio.run(execute())
+            rows=[c for c in client.workspace(scope)['classes'] if c['course']=='测试课程']
+            self.assertEqual(len(rows),2)
+            self.assertEqual(rows[0]['start_at'],'2026-09-07T08:00:00+08:00')
+        print('REAL_HTTP: Word timetable -> class API -> workspace; repeated import skipped.')
+
 
 if __name__=='__main__':
     unittest.main()

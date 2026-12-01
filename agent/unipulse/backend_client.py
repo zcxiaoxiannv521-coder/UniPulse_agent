@@ -82,6 +82,7 @@ class BackendClient:
             'TASK_IN_PLAN': '该任务仍在当前计划的未来安排中，暂不能删除；请先调整计划，或标记完成并保留记录。',
             'TASK_NOT_FOUND': '任务不存在或不属于当前用户，本次未修改。',
             'TASK_ALREADY_DONE': '该任务已完成，本次没有重复更新。',
+            'CLASS_TIME_CONFLICT': '课程与已有课次时间冲突，未覆盖原课表，请核对后重试。',
         }
         message = messages.get(code, 'B 后端暂时无法完成操作，请核对输入或稍后重试。')
         if response.status_code == 401 and code not in messages:
@@ -139,3 +140,6 @@ class BackendClient:
 
     def record_time(self, scope, task_id, actual_minutes):
         return self.request(scope, 'POST', '/tasks/' + quote(task_id, safe='') + '/time', {'actual_minutes': actual_minutes})
+
+    def add_class(self, scope, payload):
+        return self.request(scope, 'POST', '/classes', {'payload': payload})
