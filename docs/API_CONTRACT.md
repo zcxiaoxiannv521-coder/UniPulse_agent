@@ -780,6 +780,9 @@ B 增加一层薄适配。它不重复业务逻辑：全部调用 `services/`，
 |---|---|---|
 | GET | `/v1/workspace` | 工作台数据（version/profile/goals/events/classes/tasks/study_blocks/plans/reminders/notices/pending/activity） |
 | POST | `/v1/agent/identity` | Agent 服务用企微 UserID 换取该用户 15 分钟 Token（`X-Agent-Secret`） |
+| POST | `/v1/timetables/preview` | 上传 Word 课表生成导入草稿（multipart，不写正式课程） |
+| POST | `/v1/timetables/{preview_id}/confirm` | 确认导入草稿（单事务批量写课程/课次） |
+| GET | `/v1/timetables/{preview_id}` | 查看草稿/导入结果 |
 | POST | `/v1/notices` | 保存通知原文（只入库，不解析、不改考试；可按企微消息 ID 去重） |
 | POST | `/v1/notices/match` | 把 A 解析出的结构化信息匹配到已有考试/课次/任务（只读） |
 | POST | `/v1/goals` | 保存/更新学习目标（含复习范围与允许时段） |
@@ -1293,6 +1296,70 @@ python -m scripts.bind_wecom --unbind --user-id us_demo_a
 **已知缺口：** 任务模型没有 `event_at`（活动时间）、多截止点、适用条件字段；
 这些信息目前只能放在 `detail`。A 不应假装 B 能结构化存储它们。
 
+### 8.1.7 网页 Word 课表导入（v1.5，2026-12-01）
+
+**预览：** `POST /v1/timetables/preview`（multipart/form-data）
+
+```
+file=@课表.doc                # .doc（Flat OPC XML）或同结构 .docx
+first_week_monday=2026-09-07  # 第 1 周周一
+```
+
+响应（`{ok:true,data:{...}}`）：
+
+```json
+{"preview_id": "tt_...", "status": "ready", "can_confirm": true, "blocked_reason": "",
+ "source_filename": "课表.doc", "term_label": "2026学年度第一学期…",
+ "first_week_monday": "2026-09-07",
+ "date_from": "2026-09-07", "date_to": "2026-12-23",
+ "expires_at": "2026-11-30T09:30:00+08:00",
+ "summary": {"unique_courses": 1, "total_sessions": 2, "new_count": 2,
+             "duplicate_count": 0, "conflict_count": 0, "missing_location_count": 0},
+ "rows": [{"course": "数据结构", "teacher": "测试教师", "location": "教室A",
+           "week": 1, "weekday": 1,
+           "start_at": "2026-09-07T08:00:00+08:00",
+           "end_at": "2026-09-07T09:40:00+08:00",
+           "status": "new", "reason": ""}]}
+```
+
+- `rows.status`：`new` / `duplicate` / `conflict`；`conflict` 时 `status=blocked`
+- 统计按 `expand_rules()` **展开后的实际课次**计数（`unique_courses` 才是课程种类数）
+- `can_confirm` 仅在 `status=ready` 时为真；`blocked_reason` 说明为何不能确认
+- 只创建草稿，不写正式课次
+- 相同 `(用户, 课程, 日期, 起止时间, 地点)` 视为重复；时间重叠视为冲突
+- 教师、周次、学期、来源文件保留在草稿明细中；地点缺失不编造，计入 `missing_location_count`
+
+**确认：** `POST /v1/timetables/{preview_id}/confirm`
+
+```json
+{"import_id": "tt_...", "status": "applied", "created_count": 2,
+ "skipped_count": 0, "duplicate": false,
+ "date_from": "2026-09-07", "date_to": "2026-12-23",
+ "message": "已导入 2 次课，跳过 0 条重复课次。"}
+```
+
+- 草稿过期 → 409 `TIMETABLE_EXPIRED`；仍有冲突 → 409 `TIMETABLE_HAS_CONFLICTS`
+- 预览后数据库出现新冲突 → 409 `TIMETABLE_CONFLICT_CHANGED`
+- 重复确认幂等：`duplicate: true`，不重复写入
+- 单事务批量写入；跳过重复课次，不覆盖已有课程
+
+**查询：** `GET /v1/timetables/{preview_id}` 返回同上草稿结构（含 `applied` 确认结果）；
+别人的草稿 404。确认请求超时后可直接用原 `preview_id` 查询，`status=applied` 即已成功。
+
+**取消：** 没有服务端取消接口。未确认的草稿 30 分钟后自动过期；页面放弃即可。
+过期后确认返回 409 `TIMETABLE_EXPIRED`，已确认的预览重复确认幂等返回原结果。
+
+**workspace 课次：** `classes[]` 新增 `teacher` 字段（来自 `courses.teacher`，导入时按课程首次写入）。
+`/v1/workspace` 不限制课次日期范围，导入后的全部课次都能读到。
+
+错误码：`INVALID_FILE` / `INVALID_DATE` / `INVALID_TIMETABLE` / `TIMETABLE_TERM_MISMATCH`（422）、
+`TIMETABLE_TOO_LARGE`（413）、`TIMETABLE_NOT_FOUND`（404）、
+`TIMETABLE_EXPIRED` / `TIMETABLE_HAS_CONFLICTS` / `TIMETABLE_CONFLICT_CHANGED`（409）、
+`PARSER_NOT_AVAILABLE`（503，A 的解析器尚未部署）。
+
+**数据迁移：** 新增 `timetable_imports` 表；`init_db()` 的 `CREATE TABLE IF NOT EXISTS` 自动补建，
+旧库无需手动迁移，不删除或替换任何已有课程。
+
 ## 9. 待确认事项
 
 见 `docs/OPEN_QUESTIONS.md`。其中影响本文件的有：
@@ -1311,6 +1378,7 @@ python -m scripts.bind_wecom --unbind --user-id us_demo_a
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v0.1 | 2026-11-20 | 初稿：按 V4 第 3 节定义 A/B/C 三个角色、7 个服务函数、9 个 HTTP 接口、8 个错误码 |
+| v1.5 | 2026-12-01 | 新增网页 Word 课表导入：preview/confirm/GET，草稿表与批量事务导入 |
 | v1.4 | 2026-12-01 | workspace 任务补齐 detail/due_at/estimated/priority/flags/source/时间戳与 `scheduling` 资格 |
 | v1.3 | 2026-12-01 | 新增 `POST /v1/agent/identity`（企微身份换 15 分钟 Token）与运维绑定 CLI `scripts.bind_wecom` |
 | v1.2 | 2026-12-01 | 任务创建支持 goal 自动关联与 `scheduling` 说明；删除遇未来计划块返回 409 `TASK_IN_PLAN`；创建响应移除无实际意义的 `version` |

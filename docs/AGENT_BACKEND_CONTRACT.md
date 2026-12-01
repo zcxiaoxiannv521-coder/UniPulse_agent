@@ -658,3 +658,13 @@ A 回答“我的待办”时，应直接读 `GET /v1/workspace` 的 `tasks[]`�
 - `scheduling.eligible`：是否进入排程；`reason` 为 `NO_GOAL`/`GOAL_NOT_ACTIVE`/`NO_REMAINING`/`DONE` 时
   不要说“已排入计划”
 - 已完成任务：`status=done`，`scheduling.reason=DONE`
+
+
+## 15. 网页课表导入（B 新增，给 C/网页用）
+
+- `POST /v1/timetables/preview`：multipart（`file` + `first_week_monday`），只生成草稿
+- `POST /v1/timetables/{id}/confirm`：单事务批量写入 `courses/class_sessions`，幂等
+- `GET /v1/timetables/{id}`：草稿/结果查询
+- 解析由 A 的 `agent/unipulse/timetable_parser.py` 提供（`parse_timetable` + `expand_rules`），
+  B 不重复实现；该文件未部署时返回 503 `PARSER_NOT_AVAILABLE`
+- 导入后 `GET /v1/workspace` 的 `classes[]` 立即可见；A/C 读同一份数据

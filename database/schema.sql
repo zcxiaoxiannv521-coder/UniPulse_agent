@@ -247,3 +247,23 @@ CREATE INDEX IF NOT EXISTS idx_previews_code    ON previews(user_id, confirm_cod
 CREATE INDEX IF NOT EXISTS idx_notes_user       ON notifications(user_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_msg ON notifications(user_id, wecom_msg_id);
 CREATE INDEX IF NOT EXISTS idx_reminders_due    ON reminders(status, remind_at);
+
+
+-- 课表导入草稿（网页上传 Word 课表；确认后才写正式课次）
+CREATE TABLE IF NOT EXISTS timetable_imports (
+    id                TEXT PRIMARY KEY,
+    user_id           TEXT NOT NULL,
+    source_filename   TEXT NOT NULL,
+    term_label        TEXT,
+    first_week_monday TEXT NOT NULL,
+    status            TEXT NOT NULL DEFAULT 'ready'
+                      CHECK (status IN ('ready', 'blocked', 'applied')),
+    summary_json      TEXT NOT NULL,
+    rows_json         TEXT NOT NULL,
+    created_at        TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    expires_at        TEXT NOT NULL,
+    applied_at        TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_timetable_imports_user
+    ON timetable_imports(user_id, status);
