@@ -230,7 +230,7 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
             """
             SELECT id, goal_id, course_id, title, detail, due_at, estimated_minutes,
                    remaining_minutes, priority, is_optional, splittable, status,
-                   created_at, updated_at
+                   source, created_at, updated_at
             FROM tasks WHERE user_id = ? AND deleted_at IS NULL
             ORDER BY due_at IS NULL, due_at, priority, title
             """,
@@ -337,21 +337,53 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
 
     tasks = []
     for task in task_rows:
-        remaining = task["remaining_minutes"]
+        remaining = int(task["remaining_minutes"] or 0)
+        goal = goal_by_id.get(task["goal_id"])
+
+        # 任务能否进入排程：只做事实判断，不猜测
+        if task["status"] == "done":
+            eligible, reason = False, "DONE"
+        elif not task["goal_id"]:
+            eligible, reason = False, "NO_GOAL"
+        elif goal is None:
+            eligible, reason = False, "GOAL_NOT_FOUND"
+        elif goal["status"] != "active":
+            eligible, reason = False, "GOAL_NOT_ACTIVE"
+        elif remaining <= 0:
+            eligible, reason = False, "NO_REMAINING"
+        else:
+            eligible, reason = True, "ELIGIBLE"
+
         tasks.append(
             {
                 "id": task["id"],
                 "goal_id": task["goal_id"] or "",
+                "course_id": task["course_id"] or "",
                 "title": task["title"],
-                "remaining_minutes": remaining or 0,
-                "status": task["status"],
-                # tasks 表没有 version 列；C 的客户端要求 int，这里用 1 占位
-                "version": 1,
-                # 实际用时来自 task_logs（SUM），不再是"预计-剩余"的推导
+                "detail": task["detail"] or "",
+                # 截止时间保留原样：日期型截止不代表“当天 00:00”
+                "due_at": task["due_at"],
+                "estimated_minutes": (
+                    int(task["estimated_minutes"])
+                    if task["estimated_minutes"] is not None
+                    else None
+                ),
+                "remaining_minutes": remaining,
                 "actual_minutes": actual_by_task.get(task["id"], 0),
+                "priority": int(task["priority"]),
+                "is_optional": bool(task["is_optional"]),
+                "splittable": bool(task["splittable"]),
+                "status": task["status"],
+                "source": task["source"],
+                "created_at": _normalize_time(task["created_at"]),
+                "updated_at": _normalize_time(task["updated_at"]),
                 "feedback": feedback_by_task.get(task["id"], ""),
                 "required": not bool(task["is_optional"]),
                 "included": True,          # 没有"移出范围"的字段
+                # tasks 表没有 version 列；C 的客户端要求 int，这里用 1 占位
+                "version": 1,
+                # 能否参与排程及原因（B 派生，不写库）
+                "scheduling": {"eligible": eligible, "reason": reason},
             }
         )
 

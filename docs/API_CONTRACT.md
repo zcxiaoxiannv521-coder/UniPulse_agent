@@ -1254,6 +1254,45 @@ python -m scripts.bind_wecom --unbind --user-id us_demo_a
 - 冲突/用户不存在 → 退出码 2，不改数据
 - 输出不含 Token、密钥
 
+### 8.1.6 工作台任务字段（v1.4，2026-12-01）
+
+`GET /v1/workspace` 的 `tasks[]` 现在返回：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | str | 任务 ID |
+| `title` | str | 标题 |
+| `detail` | str | 备注（没有则为空串） |
+| `status` | str | `todo` / `doing` / `done` |
+| `goal_id` / `course_id` | str | 未关联为空串 |
+| `due_at` | str \| null | **原样返回**；日期型截止（`YYYY-MM-DD`）不补成 00:00 |
+| `estimated_minutes` | int \| null | 预计耗时 |
+| `remaining_minutes` | int | 剩余耗时 |
+| `actual_minutes` | int | 来自 `task_logs` 的累计用时 |
+| `priority` | int | 1/2/3 |
+| `is_optional` / `splittable` | bool | 选做 / 可拆分 |
+| `required` | bool | `not is_optional`（C 兼容字段） |
+| `source` | str | `manual` / `wecom` |
+| `created_at` / `updated_at` | str | 带时区时间 |
+| `feedback` | str | 最近一条进度反馈 |
+| `version` | int | **占位值 1**，无并发保护 |
+| `included` | bool | C 兼容字段，目前恒为 true |
+| `scheduling` | object | `{eligible: bool, reason: str}`，见下 |
+
+`scheduling.reason`：
+
+| 值 | 含义 |
+|---|---|
+| `ELIGIBLE` | 可参与排程 |
+| `NO_GOAL` | 未关联目标 |
+| `GOAL_NOT_FOUND` | 目标已不存在 |
+| `GOAL_NOT_ACTIVE` | 目标不是 active |
+| `NO_REMAINING` | 剩余耗时为 0 |
+| `DONE` | 已完成 |
+
+**已知缺口：** 任务模型没有 `event_at`（活动时间）、多截止点、适用条件字段；
+这些信息目前只能放在 `detail`。A 不应假装 B 能结构化存储它们。
+
 ## 9. 待确认事项
 
 见 `docs/OPEN_QUESTIONS.md`。其中影响本文件的有：
@@ -1272,6 +1311,7 @@ python -m scripts.bind_wecom --unbind --user-id us_demo_a
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v0.1 | 2026-11-20 | 初稿：按 V4 第 3 节定义 A/B/C 三个角色、7 个服务函数、9 个 HTTP 接口、8 个错误码 |
+| v1.4 | 2026-12-01 | workspace 任务补齐 detail/due_at/estimated/priority/flags/source/时间戳与 `scheduling` 资格 |
 | v1.3 | 2026-12-01 | 新增 `POST /v1/agent/identity`（企微身份换 15 分钟 Token）与运维绑定 CLI `scripts.bind_wecom` |
 | v1.2 | 2026-12-01 | 任务创建支持 goal 自动关联与 `scheduling` 说明；删除遇未来计划块返回 409 `TASK_IN_PLAN`；创建响应移除无实际意义的 `version` |
 | v1.1 | 2026-12-01 | 新增 `POST /v1/tasks`（创建任务）与 `DELETE /v1/tasks/{id}`（软删除）；`tasks.deleted_at` 旧库自动迁移 |
