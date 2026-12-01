@@ -646,3 +646,15 @@ def token_for(wecom_userid: str) -> str:
 - Token 15 分钟过期；过期后重新换取，不要长期缓存
 - 401/503 属于配置问题，不要重试轰炸；404 提示用户联系管理员
 - 换取到 Token 后，所有 `/v1/*` 调用都带 `Authorization: Bearer <token>`
+
+
+### 14.6 工作台任务字段（A 查询用）
+
+A 回答“我的待办”时，应直接读 `GET /v1/workspace` 的 `tasks[]`，不要用本地库：
+
+- `detail`：备注（A 的多截止/条件/活动时间只能写进这里）
+- `due_at`：原样；日期型截止不代表当天 00:00
+- `remaining_minutes` / `actual_minutes`：进度与累计用时
+- `scheduling.eligible`：是否进入排程；`reason` 为 `NO_GOAL`/`GOAL_NOT_ACTIVE`/`NO_REMAINING`/`DONE` 时
+  不要说“已排入计划”
+- 已完成任务：`status=done`，`scheduling.reason=DONE`
