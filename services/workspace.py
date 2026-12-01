@@ -36,6 +36,7 @@ from services.queries import (
     _normalize_time,
     _parse_iso,
     _plan_items,
+    plan_needs_adjustment,
 )
 
 # 通知状态 → C 页面显示的标签（C 的 STATUS 表里没有这几个英文值）
@@ -154,9 +155,8 @@ def to_client_preview(detail: dict) -> dict:
         "new": new_start or "",
         "status": "applied" if status == "confirmed" else status,
         "expires_at": detail.get("expires_at"),
-        "source_notice_ids": (
-            [proposed["source_notice_id"]] if proposed.get("source_notice_id") else []
-        ),
+        "source_notice_ids": detail.get("source_notice_ids")
+        or ([proposed["source_notice_id"]] if proposed.get("source_notice_id") else []),
         "changes": changes,
         "preserved": preserved,
         "capacity": capacity_of(detail),
@@ -176,6 +176,7 @@ def _row_to_detail(row: sqlite3.Row) -> dict:
         "expires_at": row["expires_at"],
         "exam": capacity.get("exam"),
         "proposed_exam": capacity.get("proposed_exam"),
+        "source_notice_ids": capacity.get("source_notice_ids"),
         "summary": capacity.get("summary"),
         "diff": json.loads(row["diff_json"] or "{}"),
     }
@@ -264,6 +265,14 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
             """
             SELECT * FROM notifications WHERE user_id = ?
             ORDER BY received_at DESC LIMIT 50
+            """,
+            (user_id,),
+        ).fetchall()
+
+        preview_link_rows = db.execute(
+            """
+            SELECT id, status, expires_at, capacity_json
+            FROM previews WHERE user_id = ?
             """,
             (user_id,),
         ).fetchall()
@@ -395,10 +404,18 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
     if plan is not None:
         goal = goal_by_id.get(plan["goal_id"])
         exam = exam_by_id.get(goal["exam_id"]) if goal else None
+        plan_goal_version = (
+            int(plan["goal_version"]) if plan["goal_version"] is not None else None
+        )
         plans.append(
             {
                 "id": plan["id"],
                 "goal_id": plan["goal_id"],
+                "goal_version": plan_goal_version,
+                "active_goal_version": int(goal["version"]) if goal else None,
+                "needs_adjustment": plan_needs_adjustment(
+                    plan["goal_id"], plan_goal_version, goal
+                ),
                 "version": int(plan["version"]),
                 "status": plan["status"],
                 # 计划跟着考试版本失效：用考试当前 version 代替
@@ -408,7 +425,14 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
             }
         )
 
-    notices = [render_notice(row) for row in notice_rows]
+    notice_preview_map = _notice_preview_map(preview_link_rows, now)
+    notices = []
+    for row in notice_rows:
+        entries = notice_preview_map.get(row["id"], [])
+        preview_ids, label = _notice_display(entries)
+        notices.append(
+            render_notice(row, status_label=label, preview_ids=preview_ids)
+        )
 
     reminders = []
     for row in reminder_rows:
@@ -447,3 +471,45 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
         "generated_at": now.isoformat(),
         "time_mode": clock.get_mode(),
     }
+
+
+_NOTICE_PREVIEW_PRIORITY = (
+    ("confirmed", "已应用"),
+    ("pending", "待确认"),
+    ("cancelled", "已取消"),
+    ("expired", "已过期"),
+)
+
+
+def _notice_preview_map(preview_rows, now: datetime) -> dict[str, list[tuple[str, str]]]:
+    """通知 → [(预览ID, 有效状态)]，状态由预览表派生，不额外写通知表。"""
+    mapping: dict[str, list[tuple[str, str]]] = {}
+    for row in preview_rows:
+        capacity = json.loads(row["capacity_json"] or "{}")
+        notice_ids = capacity.get("source_notice_ids") or []
+        if not notice_ids:
+            proposed = capacity.get("proposed_exam") or {}
+            if proposed.get("source_notice_id"):
+                notice_ids = [proposed["source_notice_id"]]
+
+        status = row["status"]
+        if status == "pending":
+            try:
+                if datetime.fromisoformat(row["expires_at"]) <= now:
+                    status = "expired"
+            except (TypeError, ValueError):
+                pass
+
+        for notice_id in notice_ids:
+            mapping.setdefault(notice_id, []).append((row["id"], status))
+    return mapping
+
+
+def _notice_display(entries: list[tuple[str, str]]) -> tuple[list[str], str | None]:
+    if not entries:
+        return [], None
+    statuses = {status for _, status in entries}
+    for status, label in _NOTICE_PREVIEW_PRIORITY:
+        if status in statuses:
+            return [preview_id for preview_id, _ in entries], label
+    return [preview_id for preview_id, _ in entries], None

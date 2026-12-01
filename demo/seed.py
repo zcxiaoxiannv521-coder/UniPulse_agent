@@ -274,6 +274,7 @@ def _insert_plans(conn: sqlite3.Connection) -> None:
                 "id": PLAN_ID,
                 "user_id": DEMO_USER_ID,
                 "goal_id": GOAL_ID,
+                "goal_version": 1,
                 "status": "confirmed",   # 初始计划已经过用户确认
                 "version": 1,
                 "note": None,

@@ -401,6 +401,12 @@ def _render(row: sqlite3.Row, now: datetime, reused: bool = False) -> dict:
         "explanation": capacity.get("explanation", ""),
         "applied": capacity.get("applied"),
         "proposed_exam": capacity.get("proposed_exam"),
+        "source_notice_ids": capacity.get("source_notice_ids")
+        or (
+            [capacity["proposed_exam"]["source_notice_id"]]
+            if (capacity.get("proposed_exam") or {}).get("source_notice_id")
+            else []
+        ),
         "reused": reused,
     }
 
@@ -568,6 +574,7 @@ def create_exam_change_preview(
     *,
     expected_version: int | None = None,
     notice_id: str | None = None,
+    notice_ids: list[str] | None = None,
     conn: sqlite3.Connection | None = None,
     ttl_minutes: int | None = None,
 ) -> dict:
@@ -599,9 +606,12 @@ def create_exam_change_preview(
                 "EXAM_NOT_FOUND", f"用户 {user_id!r} 名下没有考试 {exam_id!r}"
             )
 
-        if notice_id:
+        referenced = [n for n in (notice_ids or []) if n]
+        if notice_id and notice_id not in referenced:
+            referenced.append(notice_id)
+        if referenced:
             # 引用的通知必须属于当前用户，防止拿别人的通知 ID 造预览
-            notices.assert_notices_owned(user_id, [notice_id], conn=db)
+            notices.assert_notices_owned(user_id, referenced, conn=db)
 
         current_start = _exam_start_of(exam)
         if current_start is not None and proposed_start == current_start:
@@ -656,6 +666,7 @@ def create_exam_change_preview(
                 "goal_id": schedule["goal_id"],
                 "goal_version": schedule["goal_version"],
                 "proposed_exam": proposed,
+                "source_notice_ids": referenced,
                 "old_plan": _old_plan_snapshot(plan, old_items),
                 "windows": schedule["windows"],
                 "schedule_items": schedule["schedule_items"],
@@ -858,16 +869,17 @@ def _insert_plan(
     plan_id: str,
     user_id: str,
     goal_id: str | None,
+    goal_version: int | None,
     version: int,
     based_on_plan_id: str | None,
 ) -> None:
     db.execute(
         """
-        INSERT INTO plans (id, user_id, goal_id, status, version,
+        INSERT INTO plans (id, user_id, goal_id, goal_version, status, version,
                            based_on_plan_id, note, updated_at)
-        VALUES (?, ?, ?, 'confirmed', ?, ?, NULL, datetime('now', 'localtime'))
+        VALUES (?, ?, ?, ?, 'confirmed', ?, ?, NULL, datetime('now', 'localtime'))
         """,
-        (plan_id, user_id, goal_id, version, based_on_plan_id),
+        (plan_id, user_id, goal_id, goal_version, version, based_on_plan_id),
     )
 
 
@@ -1119,6 +1131,7 @@ def confirm_preview(
                 plan_id=new_plan_id,
                 user_id=user_id,
                 goal_id=goal_id,
+                goal_version=capacity.get("goal_version"),
                 version=new_version,
                 based_on_plan_id=row["base_plan_id"],
             )

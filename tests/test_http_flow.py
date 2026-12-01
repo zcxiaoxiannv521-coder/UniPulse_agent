@@ -137,8 +137,10 @@ def test_full_chain_from_notice_to_workspace(client, db_path):
     assert workspace["plans"][0]["version"] == 2
     assert workspace["version"] == 2
 
-    # 通知状态目前不会回写（已知限制）
-    assert workspace["notices"][0]["status"] == "待解析"
+    # 通知状态由预览结果派生：确认后应为「已应用」
+    applied_notice = next(n for n in workspace["notices"] if n["id"] == first["id"])
+    assert applied_notice["status"] == "已应用"
+    assert preview["id"] in applied_notice["preview_ids"]
 
 
 def test_repeat_confirm_is_idempotent(client, db_path):

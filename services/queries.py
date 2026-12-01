@@ -127,6 +127,26 @@ def _normalize_time(text: str | None) -> str | None:
     return parsed.isoformat() if parsed else text
 
 
+def plan_needs_adjustment(
+    goal_id: str | None,
+    plan_goal_version: int | None,
+    goal: sqlite3.Row | None,
+) -> bool:
+    """计划是否与当前目标不一致（需要重新生成）。
+
+    - 没有关联目标（如纯课程计划）→ 不受目标影响
+    - 目标不存在 / 不是 active → 需要调整
+    - 计划记录的目标版本与当前 active 目标版本不同 → 需要调整
+    """
+    if goal_id is None:
+        return False
+    if goal is None or goal["status"] != "active":
+        return True
+    if plan_goal_version is None:
+        return True
+    return int(plan_goal_version) != int(goal["version"])
+
+
 def _plan_summary(plan: sqlite3.Row | None) -> dict | None:
     """计划摘要（对外统一格式）。"""
     if plan is None:
@@ -134,6 +154,9 @@ def _plan_summary(plan: sqlite3.Row | None) -> dict | None:
     return {
         "id": plan["id"],
         "goal_id": plan["goal_id"],
+        "goal_version": (
+            int(plan["goal_version"]) if plan["goal_version"] is not None else None
+        ),
         "status": plan["status"],
         "version": plan["version"],
         "note": plan["note"],
@@ -245,7 +268,7 @@ def _latest_confirmed_plan(conn: sqlite3.Connection, user_id: str) -> sqlite3.Ro
     """同一目标只会有一条 confirmed，取版本最高的那条。"""
     return conn.execute(
         """
-        SELECT id, goal_id, status, version, note, updated_at
+        SELECT id, goal_id, goal_version, status, version, note, updated_at
         FROM plans
         WHERE user_id = ? AND status = 'confirmed'
         ORDER BY version DESC, updated_at DESC
@@ -623,4 +646,16 @@ def get_current_plan(user_id: str, *, conn: sqlite3.Connection | None = None) ->
         _load_user(db, user_id)
         plan = _latest_confirmed_plan(db, user_id)
         items = _plan_items(db, user_id, plan["id"]) if plan else []
-    return {"plan": _plan_summary(plan), "items": items}
+        summary = _plan_summary(plan)
+        if summary is not None:
+            goal = None
+            if plan["goal_id"]:
+                goal = db.execute(
+                    "SELECT id, version, status FROM goals WHERE id = ? AND user_id = ?",
+                    (plan["goal_id"], user_id),
+                ).fetchone()
+            summary["active_goal_version"] = int(goal["version"]) if goal else None
+            summary["needs_adjustment"] = plan_needs_adjustment(
+                plan["goal_id"], summary["goal_version"], goal
+            )
+    return {"plan": summary, "items": items}

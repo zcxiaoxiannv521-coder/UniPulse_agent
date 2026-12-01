@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS plans (
     id              TEXT PRIMARY KEY,
     user_id         TEXT NOT NULL,
     goal_id         TEXT,
+    goal_version    INTEGER,                   -- 计划确认时的目标版本，用于判断是否过期
     status          TEXT NOT NULL DEFAULT 'draft'
                     CHECK (status IN ('draft', 'confirmed', 'superseded')),
     version         INTEGER NOT NULL DEFAULT 1,

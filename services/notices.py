@@ -50,10 +50,20 @@ class NoticeError(Exception):
         self.message = message
 
 
-def render_notice(row: sqlite3.Row) -> dict:
-    """把 notifications 行转成 C 需要的结构。"""
-    # 复用 parsed 状态表示"已入库"：parse_json 为空说明还没被解析
-    if row["status"] == "parsed" and not row["parse_json"]:
+def render_notice(
+    row: sqlite3.Row,
+    *,
+    status_label: str | None = None,
+    preview_ids: list[str] | None = None,
+) -> dict:
+    """把 notifications 行转成 C 需要的结构。
+
+    status_label/preview_ids 由 workspace 根据预览结果派生后传入；
+    不传时退回通知表自身状态（保存接口仍显示"待解析"）。
+    """
+    if status_label is not None:
+        label = status_label
+    elif row["status"] == "parsed" and not row["parse_json"]:
         label = "待解析"
     else:
         label = NOTICE_STATUS_LABELS.get(row["status"], row["status"])
@@ -65,6 +75,7 @@ def render_notice(row: sqlite3.Row) -> dict:
         "channel": CHANNEL_UNKNOWN,
         "received_at": _normalize_time(row["received_at"]),
         "published_at": _normalize_time(row["published_at"]),
+        "preview_ids": preview_ids or [],
     }
 
 

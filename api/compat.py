@@ -291,7 +291,7 @@ def create_preview_route(
             payload.event_id,
             payload.new_start,
             expected_version=payload.expected_version,
-            notice_id=payload.source_notice_ids[0] if payload.source_notice_ids else None,
+            notice_ids=payload.source_notice_ids,
         )
     except (PreviewError, NoticeError, scheduler.SchedulerError) as exc:
         return _error_response(exc)

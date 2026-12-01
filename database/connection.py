@@ -101,6 +101,27 @@ def _migrate_notifications_msg_unique(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def _migrate_plans_goal_version(conn: sqlite3.Connection) -> bool:
+    """给旧库 plans 表补 goal_version 列，并按当前目标版本回填。"""
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info('plans')")]
+    if "goal_version" in columns:
+        return False
+
+    with conn:
+        conn.execute("ALTER TABLE plans ADD COLUMN goal_version INTEGER")
+        conn.execute(
+            """
+            UPDATE plans
+            SET goal_version = (SELECT version FROM goals WHERE goals.id = plans.goal_id)
+            WHERE goal_id IS NOT NULL
+            """
+        )
+        conn.execute(
+            "UPDATE plans SET goal_version = 0 WHERE goal_version IS NULL AND goal_id IS NULL"
+        )
+    return True
+
+
 def init_db(db_path: str | Path = DB_PATH) -> Path:
     """执行 schema.sql，建好所有表（已存在则跳过），并迁移旧结构。"""
     conn = get_connection(db_path)
@@ -108,6 +129,7 @@ def init_db(db_path: str | Path = DB_PATH) -> Path:
         with conn:
             conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
         _migrate_notifications_msg_unique(conn)
+        _migrate_plans_goal_version(conn)
     finally:
         conn.close()
     return Path(db_path)
