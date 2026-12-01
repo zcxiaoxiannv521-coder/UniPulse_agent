@@ -779,10 +779,13 @@ B 增加一层薄适配。它不重复业务逻辑：全部调用 `services/`，
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/v1/workspace` | 工作台数据（version/profile/goals/events/classes/tasks/study_blocks/plans/reminders/notices/pending/activity） |
+| POST | `/v1/agent/identity` | Agent 服务用企微 UserID 换取该用户 15 分钟 Token（`X-Agent-Secret`） |
 | POST | `/v1/notices` | 保存通知原文（只入库，不解析、不改考试；可按企微消息 ID 去重） |
 | POST | `/v1/notices/match` | 把 A 解析出的结构化信息匹配到已有考试/课次/任务（只读） |
 | POST | `/v1/goals` | 保存/更新学习目标（含复习范围与允许时段） |
 | POST | `/v1/classes` | 录入一节具体日期课程 |
+| POST | `/v1/tasks` | 创建正式任务（写入团队数据库） |
+| DELETE | `/v1/tasks/{task_id}` | 删除任务（软删除，保留历史） |
 | POST | `/v1/tasks/{task_id}/progress` | 记录明确进度（状态 + 剩余工作量） |
 | POST | `/v1/tasks/{task_id}/time` | 记录累计实际用时（不改剩余工作量） |
 | POST | `/v1/previews` | 按**新考试时间**生成改期预览 |
@@ -1140,6 +1143,117 @@ goal_version != 目标版本    → true
 `POST /v1/previews` 的 `source_notice_ids` 会完整写入 `previews.capacity_json`。
 `GET /v1/previews/{id}` 与确认响应都会回显该列表；只传单个 `notice_id` 时也兼容。
 
+### 8.1.4 任务创建与删除（v1.1，2026-12-01）
+
+**创建：** `POST /v1/tasks`
+
+```json
+{"title": "复习第五章", "detail": "重点 5.3",
+ "due_at": "2026-12-03T20:00:00+08:00",
+ "estimated_minutes": 90, "remaining_minutes": 60,
+ "priority": 1, "is_optional": false, "splittable": true,
+ "goal_id": "gl_demo_ml", "source": "wecom"}
+```
+
+| 字段 | 规则 |
+|---|---|
+| `title` | 必填，去空白后 1—120 字 |
+| `detail` | 可选，≤2000 字 |
+| `due_at` | 可选；`YYYY-MM-DD` 或带时区的 ISO 8601；带时间时必须含时区 |
+| `estimated_minutes` | 可选，1—1440 |
+| `remaining_minutes` | 可选，0—2880；缺省等于预计耗时（无预计则 0） |
+| `priority` | 可选，1/2/3，默认 2 |
+| `is_optional` | 可选布尔，默认 false |
+| `splittable` | 可选布尔，默认 true |
+| `goal_id` | 可选；不给时按 active goal 数量决定：0 个→不关联，1 个→自动关联，多个→不关联并返回提示 |
+| `source` | 可选，`manual` / `wecom`，默认 `manual` |
+
+返回：
+
+```json
+{"ok": true, "data": {
+  "task": {"id": "tk_...", "title": "...", "status": "todo", "goal_id": "gl_demo_ml",
+           "remaining_minutes": 60, "actual_minutes": 0, "priority": 1, "source": "wecom"},
+  "scheduling": {"eligible": true, "reason": "AUTO_ACTIVE_GOAL", "goal_id": "gl_demo_ml"},
+  "message": "任务已创建，并关联到目标，可参与排程。"}}
+```
+
+**目标关联规则（`scheduling.reason`）：**
+
+| 情况 | goal_id | eligible | reason |
+|---|---|---|---|
+| 显式传入且 active | 传入值 | true | `EXPLICIT_GOAL` |
+| 显式传入但已停用 | 传入值 | false | `GOAL_NOT_ACTIVE` |
+| 未传，恰好 1 个 active goal | 自动关联 | true | `AUTO_ACTIVE_GOAL` |
+| 未传，没有 active goal | null | false | `NO_ACTIVE_GOAL` |
+| 未传，有多个 active goal | null | false | `MULTIPLE_ACTIVE_GOALS` |
+
+- 身份只来自 Token，请求体不接受 `user_id`
+- **任务没有版本列**：创建响应不含 `version`；workspace 里的 `tasks[].version=1` 只是给 C 的占位值，**不具备乐观锁能力**
+
+**删除：** `DELETE /v1/tasks/{task_id}`
+
+- 采用**软删除**（`tasks.deleted_at`），不物理删除
+- **任务已排入当前 confirmed 计划的未来时间块时，拒绝删除**：`409 TASK_IN_PLAN`，
+  提示先完成/调整计划；不会在未确认的情况下改动正式计划
+- 只有历史计划块（superseded 计划，或时间已过去）时允许删除，历史块原样保留
+- 计划块（`plan_items`）、用时与反馈（`task_logs`）保留，不产生孤儿数据
+- 删除后 workspace 不再返回该任务；进度/用时接口返回 404
+- 重复删除幂等：`{"task_id": "...", "deleted": true, "already_deleted": true}`
+- 只能删自己的任务；别人的任务返回 404
+
+### 8.1.5 Agent 身份换取（v1.3，2026-12-01）
+
+```http
+POST /v1/agent/identity
+X-Agent-Secret: <UNIPULSE_AGENT_SECRET>
+Content-Type: application/json
+
+{"wecom_userid": "zhangsan"}
+```
+
+成功（200）：
+
+```json
+{"ok": true, "data": {
+  "user_id": "us_demo_a",
+  "token": "<短期 Token>",
+  "expires_in": 900
+}}
+```
+
+失败：
+
+| 情况 | HTTP | code |
+|---|---|---|
+| 未带/错误 `X-Agent-Secret` | 401 | `INVALID_AGENT_SECRET` |
+| `UNIPULSE_AGENT_SECRET` 未配置或 <32 位 | 503 | `AGENT_SECRET_NOT_CONFIGURED` |
+| 生产模式缺 `UNIPULSE_TOKEN_SECRET` | 503 | `TOKEN_SECRET_NOT_CONFIGURED` |
+| `wecom_userid` 为空/超长 | 422 | `INVALID_ARGUMENT` |
+| 企微 ID 未绑定 | 404 | `USER_NOT_BOUND` |
+
+规则：
+
+- 密钥只从环境变量读取，**没有任何默认值**；生产缺密钥直接失败
+- 请求体**不接受 `user_id`**（传了也会被忽略）；身份只来自 `users.wecom_userid` 唯一映射
+- Token 有效期 **15 分钟**；`mode` 跟随当前后端（生产不会签发 demo Token）
+- 沿用现有 HMAC Token 校验，未改认证机制
+- 日志与响应不包含密钥或完整 Token
+
+**运维绑定（不开放 HTTP）：**
+
+```bash
+python -m scripts.bind_wecom --wecom-userid zhangsan --user-id us_demo_a
+python -m scripts.bind_wecom --unbind --wecom-userid zhangsan
+python -m scripts.bind_wecom --unbind --user-id us_demo_a
+```
+
+- 默认拒绝覆盖已有绑定；换绑必须先解绑
+- 一个企微 ID 只能绑一个用户；一个用户只能绑一个企微 ID
+- 重复执行同一绑定 → 输出「已绑定，无变化」，退出码 0
+- 冲突/用户不存在 → 退出码 2，不改数据
+- 输出不含 Token、密钥
+
 ## 9. 待确认事项
 
 见 `docs/OPEN_QUESTIONS.md`。其中影响本文件的有：
@@ -1158,6 +1272,9 @@ goal_version != 目标版本    → true
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v0.1 | 2026-11-20 | 初稿：按 V4 第 3 节定义 A/B/C 三个角色、7 个服务函数、9 个 HTTP 接口、8 个错误码 |
+| v1.3 | 2026-12-01 | 新增 `POST /v1/agent/identity`（企微身份换 15 分钟 Token）与运维绑定 CLI `scripts.bind_wecom` |
+| v1.2 | 2026-12-01 | 任务创建支持 goal 自动关联与 `scheduling` 说明；删除遇未来计划块返回 409 `TASK_IN_PLAN`；创建响应移除无实际意义的 `version` |
+| v1.1 | 2026-12-01 | 新增 `POST /v1/tasks`（创建任务）与 `DELETE /v1/tasks/{id}`（软删除）；`tasks.deleted_at` 旧库自动迁移 |
 | v1.0 | 2026-12-01 | workspace 增加 `plans[].needs_adjustment/goal_version/active_goal_version`；通知状态改为由预览派生（待解析/待确认/已应用/已取消/已过期）并新增 `preview_ids`；预览完整保存 `source_notice_ids` |
 | v0.9 | 2026-11-29 | `/v1/notices` 支持 `wecom_msg_id` 去重；新增 `/v1/notices/match` 候选匹配；通知唯一约束改为 `(user_id, wecom_msg_id)` |
 | v0.8 | 2026-11-26 | 预览记录目标版本；目标变更后旧 pending 预览确认返回 409 `GOAL_VERSION_CONFLICT` |

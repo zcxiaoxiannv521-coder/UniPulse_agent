@@ -46,6 +46,8 @@
 | 日期/时间差异判断 | `notices._match_exams` | ✅ B2.1 修复 |
 | **目标变化后的计划有效性** | `plans.goal_version` + workspace `needs_adjustment` | ✅ B2（2026-12-01） |
 | **通知处理状态** | workspace 派生：待解析/待确认/已应用/已取消/已过期 | ✅ B3（2026-12-01） |
+| **任务创建 / 软删除** | `POST /v1/tasks`、`DELETE /v1/tasks/{id}` | ✅（2026-12-01） |
+| **企微身份映射 + Agent Token** | `POST /v1/agent/identity` + `scripts.bind_wecom` | ✅ 15 分钟 Token、按 `users.wecom_userid` 唯一映射（2026-12-01） |
 | C 兼容 `/v1/*` | `api/compat.py` | ✅ |
 
 ### 3.2 C 网页
@@ -91,7 +93,8 @@ A 已推送独立分支 `feat/a-unipulse`（提交 `d7683f7`），代码位于 `
 
 | 事项 | 归属 | 状态 |
 |---|---|---|
-| 企微收发、可信身份映射、LLM 解析、多轮追问 | A | ⚠️ 独立分支已推送（`d7683f7`），未接 B、未合入 dev |
+| 企微收发、LLM 解析、多轮追问 | A | ⚠️ 独立分支已推送（`d7683f7`），未接 B、未合入 dev |
+| A 调用 B 的身份接口与任务接口 | A | ⏳ B 侧已就绪（identity/tasks），A 尚未接入 |
 | `/v1/agent/messages` 共享 Agent 入口 | A | ❌ 未实现（C 调用会 404） |
 | 真实 A/B 联调 | A+B | ⏸ 阻塞于 A |
 | 提醒队列实际入队/发送 | B | ⏸ **未纳入本次交付**（P1，见第 6 节） |

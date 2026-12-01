@@ -296,6 +296,19 @@ python -m api.auth --status  # 应显示 mode=production、密钥已配置
 
 ---
 
+## A/B 通信安全（2026-12-01）
+
+- A 与 B 应部署在**同一可信网络**（本机回环或内网）；跨机器/公网必须走 **HTTPS**
+  （由反向代理终止 TLS），不要用明文 HTTP 传输 Token。
+- A 调用 `POST /v1/agent/identity` 时需要 `UNIPULSE_AGENT_SECRET`（≥32 位随机值），
+  换取该用户的 **15 分钟**短期 Token；它与 `UNIPULSE_TOKEN_SECRET` **用途不同**，不能复用。
+- 身份接口只给服务端调用，不暴露给普通用户；企微 UserID 与 B 用户的绑定由 B 运维用
+  `python -m scripts.bind_wecom` 完成，没有公开绑定接口。
+- 生产模式必须同时配置 `UNIPULSE_AUTH_MODE=production`、`UNIPULSE_TOKEN_SECRET`、
+  `UNIPULSE_AGENT_SECRET`，缺任意一项都会明确失败。
+- 已知限制：身份接口暂无 nonce/重放防护、无限流、Token 无法单条吊销（15 分钟自然过期，
+  紧急时轮换密钥）。生产部署建议在网关层补限流与访问控制。
+
 ## 三人分工与当前任务
 
 当前完整任务表见 [`PROJECT_STATUS.md`](PROJECT_STATUS.md)，按实际代码和检查结果更新。

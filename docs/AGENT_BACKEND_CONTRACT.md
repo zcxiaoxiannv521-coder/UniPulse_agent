@@ -79,6 +79,8 @@ from services import notices, preview, queries, workspace, tasks, goals, classes
 | 预览详情 | `preview.get_preview` | `GET /v1/previews/{id}` | `preview_id` | 14 个键（见 3.5） | ✅ |
 | 确认 | `preview.confirm_preview` | `POST /v1/actions/{id}/confirm` | `{confirm_code, expected_version?}` | `{ok, duplicate, preview_id, applied, reminders, verified_at}` | ✅ |
 | 取消 | `preview.cancel_preview` | `POST /v1/actions/{id}/cancel` | `{}` | `{message, preview}`（preview.status=cancelled） | ✅ |
+| 创建任务 | `tasks.create_task` | `POST /v1/tasks` | `{title, detail?, due_at?, estimated_minutes?, remaining_minutes?, priority?, is_optional?, splittable?, goal_id?, source?}` | `{task, scheduling, message}` | ✅ |
+| 删除任务 | `tasks.delete_task` | `DELETE /v1/tasks/{id}` | — | `{task_id, deleted, already_deleted, message}` | ✅ |
 | 任务进度 | `tasks.record_progress` | `POST /v1/tasks/{id}/progress` | `{payload:{status, remaining_minutes?, actual_minutes?, feedback?}}` | `{task, actual_minutes, message}` | ✅ |
 | 实际用时 | `tasks.record_time` | `POST /v1/tasks/{id}/time` | `{actual_minutes}` | `{task, actual_minutes, message}` | ✅ |
 | 保存目标 | `goals.save_goal` | `POST /v1/goals` | `{payload:{title, event_id, daily_max_minutes, scope?, availability?}}` | `{goal, created, message}` | ✅ |
@@ -529,3 +531,118 @@ A 的规则：
 | 已过期 | 预览超时 | 重新生成 |
 
 `preview_ids` 给出关联的全部预览，A 可用它做会话恢复；通知表本身的状态不被改写。
+
+
+---
+
+## 13. 任务字段映射（A → B）
+
+| A 字段（本地 task_store） | B 字段 | 状态 | 处理建议 |
+|---|---|---|---|
+| title | `tasks.title` | ✅ 已统一 | 去空白，≤120 字 |
+| due_at | `tasks.due_at` | ✅ 已统一 | `YYYY-MM-DD` 或带时区 ISO |
+| notes | `tasks.detail` | ✅ 已统一 | ≤2000 字 |
+| event_at（活动时间） | 无独立列 | ⚠️ 仅 A 保存 | A 写入 `detail`（如「活动时间：…」），不要静默丢弃 |
+| deadlines[]（多个截止点） | 只有单个 `due_at` | ⚠️ 仅 A 保存 | **不要压缩成一个截止**：每个截止点建一条子任务，或完整写入 `detail` 并说明 |
+| deadlines[].condition | 无 | ⚠️ 仅 A 保存 | 写入 `detail`（如「仅南校乘车同学」） |
+| source_text（通知原文） | `notifications.raw_text` | ⚠️ 未接 | 先 `POST /v1/notices` 保存原文；任务只引用通知 ID 或摘要 |
+| status | `tasks.status` | ✅ 创建为 `todo`，之后用进度接口 | 不要直接改状态 |
+| priority / estimated / remaining / flags | 同名 | ✅ 已统一 | — |
+
+### goal 关联与排程资格
+
+- 不传 `goal_id`：B 按 active goal 数量决定（1 个自动关联；0/多个不关联）
+- 返回 `scheduling.eligible` 明确任务是否可进入排程；**A 不要在 eligible=false 时告诉用户“已排入计划”**
+- 显式传入已停用目标时仍保存，但 `eligible=false`（`GOAL_NOT_ACTIVE`）
+
+### 软删除规则
+
+- 任务若已出现在**当前 confirmed 计划**的未来时间块中，删除返回 `409 TASK_IN_PLAN`；
+  A 应回复“该任务已排入计划，请先完成或重新生成计划”，不要擅自绕过
+- 只有历史块（旧计划/已过去）时允许删除；历史计划块与用时记录保留
+
+**原则：** B 暂不支持的字段（event_at、多截止、condition）必须由 A 显式放进 `detail` 或拆任务，
+**不能让它们消失**；B 不为了映射而重构排程器。
+
+## 14. 企微身份映射（2026-12-01 已实现）
+
+现状：`users.wecom_userid TEXT UNIQUE` 列已存在，但没有任何代码写入或反查；
+A 目前用 `[bot_id, sender.userid]` 作本地 scope，与 B 的 `users.id` 完全无关。
+
+### 14.1 绑定（由 B 运维执行，不开放 HTTP）
+
+- 只允许服务端命令行/管理脚本绑定：`python -m api.auth --bind-wecom <wecom_userid> --user <user_id>`
+  （本轮未实现，仅设计）
+- 执行者必须能在服务器上运行命令（即 B 的部署者），不经过任何公开接口
+- `wecom_userid` 唯一：一个企微用户只能绑一个 B 用户；重复绑定需先解绑
+- 解绑同样是运维操作；**不存在**“用户自称企微 ID 就能绑定”的路径
+- 禁止由 LLM 输出或聊天内容决定 `user_id`
+
+### 14.2 A 获取可信身份
+
+推荐（未实现）：A 配置服务端凭证 `UNIPULSE_AGENT_SECRET`，调用
+`POST /v1/agent/identity {wecom_userid}` → 返回 `{user_id}`（或短期 Token）。
+- 该接口只接受服务端密钥，不对普通用户开放
+- 查不到绑定时返回 404 `USER_NOT_BOUND`，A 回复“请联系管理员绑定”
+- 备选（仅演示）：运维预先为每个用户签发 Token，配置到 A；Token 过期需重签
+
+### 14.3 风险
+
+- 若把绑定做成公开接口，任何知道他人企微 ID 的人都能占用其数据（**禁止**）
+- 若 A 用模型生成 `user_id`，会越权（**禁止**）
+- 服务端密钥必须只存在环境变量，不进入仓库/日志
+
+
+### 14.4 换取身份的接口契约（已实现）
+
+```http
+POST /v1/agent/identity
+X-Agent-Secret: <服务的 AGENT_SECRET>
+{"wecom_userid": "zhangsan"}
+```
+
+成功：`{"ok": true, "data": {"user_id": "us_...", "token": "<短期 Token>", "expires_in": 900}}`
+未绑定：`404 USER_NOT_BOUND`
+密钥错误：`401 INVALID_AGENT_SECRET`
+
+安全设计：
+
+1. `UNIPULSE_AGENT_SECRET` ≥32 位随机值，只存 B 与 A 的环境变量；请求头比较使用常量时间比较
+2. B 只按 `wecom_userid` 查 `users.wecom_userid`，请求体**不接受** `user_id`
+3. 返回**短期 Token**（建议 15 分钟，`create_token(ttl_minutes=15)`），而不是裸 `user_id`；
+   Token 带 `mode` 与 `uid`，沿用现有 HMAC 校验
+4. 过期：Token 自然过期；A 每次会话最多换一次，失败重新换
+5. 撤销：删除/清空该用户的 `wecom_userid`，或轮换 `AGENT_SECRET`（同时轮换即全部失效）
+6. 重放：接口是幂等的“换取”，不修改任何状态；生产建议加 `timestamp + nonce` 并拒绝超过 60 秒的请求
+7. 绑定只能由 B 运维执行；不提供任何公开绑定接口，模型/用户输入不能决定身份
+8. 实现状态：已实现（端点 + CLI + 17 项测试），不改现有认证结构
+
+### 14.5 A 的实际调用方式
+
+```python
+# 启动配置（A 侧环境变量）
+# UNIPULSE_BASE_URL=http://<B 主机>:8000
+# UNIPULSE_AGENT_SECRET=<与 B 一致，≥32 位>
+
+def token_for(wecom_userid: str) -> str:
+    # 每条消息取一次；缓存到 expires_in 前 1 分钟
+    resp = requests.post(
+        f"{BASE}/v1/agent/identity",
+        headers={"X-Agent-Secret": AGENT_SECRET},
+        json={"wecom_userid": wecom_userid},
+        timeout=5,
+    )
+    if resp.status_code == 404:
+        raise NotBound("该企微用户尚未绑定系统账号")
+    if resp.status_code == 401:
+        raise ConfigError("Agent 服务密钥不正确")
+    data = resp.json()["data"]
+    return data["token"]
+```
+
+注意：
+
+- 请求体只放 `wecom_userid`；**不要**放 `user_id`
+- Token 15 分钟过期；过期后重新换取，不要长期缓存
+- 401/503 属于配置问题，不要重试轰炸；404 提示用户联系管理员
+- 换取到 Token 后，所有 `/v1/*` 调用都带 `Authorization: Bearer <token>`
