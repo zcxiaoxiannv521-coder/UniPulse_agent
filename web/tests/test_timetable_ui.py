@@ -95,3 +95,76 @@ def test_changing_date_and_file_disables_old_confirmation():
         app.run()
         assert not app.session_state["timetable_import"]["preview"]
         fake.confirm_timetable.assert_not_called()
+
+
+def test_logout_clears_private_state_and_shows_login(monkeypatch):
+    from web.client import ApiClient
+    monkeypatch.setenv('UNIPULSE_API_BASE','http://127.0.0.1:8000')
+    monkeypatch.delenv('UNIPULSE_LOCAL_TEST',raising=False)
+    monkeypatch.delenv('UNIPULSE_API_TOKEN',raising=False)
+    workspace=initial_workspace()
+    workspace['generated_at']='2026-11-30T09:00:00+08:00'
+    with patch.object(ApiClient,'snapshot',return_value=workspace):
+        app=AppTest.from_file(str(APP)).run()
+        app.text_input[0].set_value('test-user-a')
+        button(app,'读取我的工作台').click().run()
+        assert not app.exception
+        app.session_state['chat_history']=[{'role':'user','content':'private synthetic text'}]
+        app.session_state['tt_monday']=date(2026,9,7)
+        app.session_state['timetable_import']['preview']=preview()
+        button(app,'清除本次会话凭据').click().run()
+        assert not app.exception
+        import pytest
+        for key in ('api_token','chat_history','timetable_import','tt_monday'):
+            with pytest.raises(KeyError):
+                app.session_state[key]
+        assert button(app,'读取我的工作台')
+
+
+from web.tests.test_timetable_http import live_backend
+
+
+def test_real_http_identity_switch_in_one_page_session(live_backend,monkeypatch):
+    """AppTest + 真实本机HTTP；上传选择器使用脱敏文件替身，非浏览器实测。"""
+    a,b,_=live_backend
+    monkeypatch.setenv('UNIPULSE_API_BASE',a.base)
+    monkeypatch.delenv('UNIPULSE_LOCAL_TEST',raising=False)
+    monkeypatch.delenv('UNIPULSE_API_TOKEN',raising=False)
+    raw=(APP.parents[1]/'demo/timetable_samples/sample_2026_fall.doc').read_bytes()
+    file=Mock(size=len(raw))
+    file.name='脱敏身份验收.doc'
+    file.getvalue.return_value=raw
+    with patch('streamlit.file_uploader',return_value=file):
+        app=AppTest.from_file(str(APP)).run()
+        app.text_input[0].set_value(a.token)
+        button(app,'读取我的工作台').click().run()
+        app.sidebar.radio(key='page').set_value('课表').run()
+        app.date_input(key='tt_monday').set_value(date(2026,9,7)).run()
+        button(app,'解析并预览').click().run()
+        assert not app.exception
+        old_id=app.session_state['timetable_import']['preview']['preview_id']
+        button(app,'确认导入').click().run()
+        assert any('已导入 20 次课' in s.value for s in app.success)
+        assert len(a.snapshot()['classes']) >= 20
+        app.session_state['chat_history']=[{'role':'user','content':'synthetic user A text'}]
+        button(app,'清除本次会话凭据').click().run()
+        assert not app.exception
+        assert app.text_input[0].value == ''
+        app.text_input[0].set_value(b.token)
+        button(app,'读取我的工作台').click().run()
+        assert not app.exception
+        assert app.session_state['timetable_import']['preview'] is None
+        assert app.session_state['timetable_import']['result'] is None
+        assert app.date_input(key='tt_monday').value is None
+        import pytest
+        with pytest.raises(KeyError):
+            app.session_state['chat_history']
+        assert not b.snapshot()['classes']
+        with pytest.raises(ClientError) as error:
+            b.get_timetable(old_id)
+        assert error.value.code == 'TIMETABLE_NOT_FOUND'
+        app.date_input(key='tt_monday').set_value(date(2026,9,7)).run()
+        button(app,'解析并预览').click().run()
+        p=app.session_state['timetable_import']['preview']
+        assert p['summary']['new_count']==20 and p['summary']['duplicate_count']==0
+        assert not app.exception

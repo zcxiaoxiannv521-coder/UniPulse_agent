@@ -27,6 +27,15 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def clear_access(session):
+    """退出当前网页身份；不删除后端数据或其他浏览器会话。"""
+    private_keys = {"api_token", "timetable_import", "chat_history", "last_pending",
+                    "expired_notice_version", "goal_select", "flash", "flash_error"}
+    for key in list(session):
+        if key in private_keys or key.startswith("tt_"):
+            del session[key]
+
+
 def parse_time(value):
     try:
         dt = datetime.fromisoformat(value)

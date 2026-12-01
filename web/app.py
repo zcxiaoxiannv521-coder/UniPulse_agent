@@ -19,6 +19,7 @@ from web.view_model import agenda_for_day, plan_is_current
 from web.i18n import status_label, system_text, change_value
 from web.timetable import bind_session
 from web.timetable_ui import render_import
+from web.client import clear_access
 
 st.set_page_config(page_title="中大校园工作台", page_icon="🎓", layout="wide", initial_sidebar_state="expanded")
 st.html("<script>" + (Path(__file__).parent / "assets" / "zh-CN.js").read_text(encoding="utf-8") + "</script>", unsafe_allow_javascript=True)
@@ -93,9 +94,7 @@ except ClientError as exc:
         if st.button("重新连接"):
             st.rerun()
         if st.button("清除本次会话凭据"):
-            st.session_state.pop("api_token", None)
-            st.session_state.pop("last_pending", None)
-            st.session_state.pop("expired_notice_version", None)
+            clear_access(st.session_state)
             st.rerun()
     st.stop()
 
@@ -126,6 +125,8 @@ with st.sidebar:
     st.divider()
     st.write(workspace["profile"]["display_name"])
     st.caption("演示模式 · 智能助手未连接" if client.is_demo else "共享后端模式")
+    if not client.is_demo and os.getenv("UNIPULSE_LOCAL_TEST") != "1":
+        st.button("清除本次会话凭据", key="clear_access", on_click=clear_access, args=(st.session_state,))
     if client.is_demo:
         st.caption("示例时间："+human(workspace["demo_now"]))
         with st.expander("演示数据与恢复"):

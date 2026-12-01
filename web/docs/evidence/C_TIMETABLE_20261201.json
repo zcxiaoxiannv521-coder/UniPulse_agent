@@ -5,13 +5,14 @@
   "backend_base": "daede3f5bd8be86e4d309bc0316958ea20f84de0",
   "automated": {
     "command": "python -m pytest -q",
-    "passed": 474,
+    "passed": 476,
     "subtests_passed": 7,
     "warnings": 3,
-    "added_cases": 41,
+    "added_cases": 43,
     "mock_and_state_cases": 33,
-    "apptest_mock_cases": 3,
-    "real_tcp_http_cases": 5
+    "apptest_mock_cases": 4,
+    "real_tcp_http_cases": 5,
+    "apptest_real_http_cases": 1
   },
   "real_http": {
     "transport": "127.0.0.1 TCP/Uvicorn, random port",
@@ -73,5 +74,27 @@
     "merged": false,
     "deployed": false
   },
-  "privacy": "No real uploaded timetable or credentials included in this evidence."
+  "privacy": "No real uploaded timetable or credentials included in this evidence.",
+  "updated_date": "2026-12-02",
+  "identity_switch_apptest_http": {
+    "status": "passed",
+    "checks": [
+      "A imports 20 through AppTest plus real HTTP",
+      "clear credentials returns login with empty password field",
+      "B has no A preview/result/date/chat",
+      "B cannot query A draft (404)",
+      "B preview reports new20 duplicate0"
+    ],
+    "boundary": "Real HTTP and business parser; file selection supplied by Mock. Not a browser file-chooser test."
+  },
+  "manual_environment": {
+    "date": "2026-12-02",
+    "control_url": "http://127.0.0.1:8058/",
+    "web_url": "http://127.0.0.1:8556/",
+    "storage": "separate temporary SQLite, deleted on runner shutdown",
+    "health": "passed",
+    "normal_browser_uploads": "pending user feedback",
+    "guide": "web/docs/C_TIMETABLE_MANUAL_20261202.md",
+    "no_real_credentials_in_evidence": true
+  }
 }
