@@ -21,7 +21,7 @@
 | **通知解析（提取日期/考试/课程）** | ❌ 会失败 | B 没有解析实现，属 A 职责 |
 | **通知与已有考试/课程匹配** | ✅ 可以 | `POST /v1/notices/match`（只读，返回候选） |
 | **按 `wecom_msg_id` 去重** | ✅ 可以 | `save_notice(..., wecom_msg_id=...)`，返回 `duplicate` |
-| **确认后把通知标记为已应用** | ❌ 会失败 | 确认事务只改考试/计划/提醒，不碰通知状态 |
+| **确认后查看通知状态** | ✅ 可以 | workspace 由预览派生：待解析/待确认/已应用/已取消/已过期 |
 | **`/v1/agent/messages`** | ❌ 404 | A 主责，尚未实现 |
 | **把 A 本地 task_store 当作正式任务** | ❌ 不成立 | B 的正式任务在 `tasks` 表，两者未同步 |
 
@@ -132,6 +132,8 @@ study_blocks, tasks, time_mode, version
 
 - `version`：工作台版本（每次确认计划 +1），前端用它判断冲突
 - `pending`：待确认预览，含 `id`、`confirm_code`、`status`、`expires_at`、`expected_version`
+- `plans[]`：`goal_version`、`active_goal_version`、`needs_adjustment`（目标变了要重新生成计划）
+- `notices[]`：`status` 为 待解析/待确认/已应用/已取消/已过期，`preview_ids` 为关联预览
 - `events`：考试（`id/title/start_at/location/version`）
 - `classes`：具体日期课次（`id/course/start_at/end_at/location`）
 - `goals`：目标（`id/title/event_id/daily_max_minutes/scope/availability/version`）
@@ -494,3 +496,36 @@ curl -s -X POST http://127.0.0.1:8155/v1/actions/pv_58c18574156d/confirm \
 | 网页对话入口 | ❌ 404 | `/v1/agent/messages` 未实现 |
 
 **整合结论（2026-11-30）：** 后端已具备“保存通知并去重 → 匹配结构化候选 → 生成预览 → 用户确认 → 写正式计划”的能力。A 仍需完成自然语言解析、追问、企微收发、可信身份绑定、会话与工具调度、网页 Agent 对话入口；最后由团队完成端到端联调。匹配接口可用不等于 Agent 已接通。
+
+
+---
+
+## 12. 计划有效性与通知状态（2026-12-01）
+
+### 12.1 目标变化后计划是否还有效
+
+workspace 的 `plans[0]` 新增：
+
+```json
+{"goal_version": 1, "active_goal_version": 2, "needs_adjustment": true}
+```
+
+A 的规则：
+
+- `needs_adjustment == true` → 告诉用户「目标改了，当前计划需要重新生成」，不要继续按旧计划执行
+- 是否重新生成由用户决定；B 不会自动改计划
+- 旧计划仍可追溯（`plans` 表保留 superseded 版本）
+
+### 12.2 通知处理状态
+
+`GET /v1/workspace` 的 `notices[i].status`：
+
+| 状态 | 含义 | A 应怎么处理 |
+|---|---|---|
+| 待解析 | 只保存了原文 | 解析 → 匹配 → 生成预览 |
+| 待确认 | 有 pending 预览 | 提醒用户回复确认码 |
+| 已应用 | 已确认并写入计划 | 不要再重复生成相同预览 |
+| 已取消 | 用户取消了草稿 | 可以重新生成 |
+| 已过期 | 预览超时 | 重新生成 |
+
+`preview_ids` 给出关联的全部预览，A 可用它做会话恢复；通知表本身的状态不被改写。

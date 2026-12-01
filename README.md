@@ -117,6 +117,7 @@ python -m demo.seed               # 写入演示数据（可重复执行）
 
 看到 `✅ 数据库已初始化：.../data/unipulse.db` 和 `✅ 演示数据已写入：...` 就成功了。
 演示数据是 11-30 的固定场景，详见 [`demo/README.md`](demo/README.md)。
+完整演示流程、重置步骤和常见启动失败见 [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)。
 
 ### 3. 启动后端
 

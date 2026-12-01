@@ -1093,6 +1093,53 @@ V4 硬性要求：「网页校验访问者与企微用户的绑定关系，不�
 
 ---
 
+## 8.1 计划有效性与通知状态（v1.0，2026-12-01）
+
+### 8.1.1 `GET /v1/workspace` 的 `plans[]` 新增字段
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `goal_version` | int \| null | 计划确认时依赖的目标版本；旧计划迁移时按当时 active 目标版本回填 |
+| `active_goal_version` | int \| null | 当前 active 目标版本；目标不存在或停用为 `null` |
+| `needs_adjustment` | bool | `true` 表示计划与当前目标不一致，需要重新生成 |
+
+判定规则（`services/queries.plan_needs_adjustment`）：
+
+```
+goal_id 为 null            → false（无目标依赖）
+目标不存在 / 非 active      → true
+goal_version 为 null       → true
+goal_version != 目标版本    → true
+否则                       → false
+```
+
+- 只做**派生标记**，不改写 `plans.status`、不自动重排、不删除历史计划
+- 旧计划仍是 `superseded`，新计划确认后 `needs_adjustment=false`
+- C 应直接使用 `plans[0].needs_adjustment`，不要按更新时间自行猜测
+
+### 8.1.2 `GET /v1/workspace` 的 `notices[]` 状态
+
+`status` 由 `previews` 派生（与确认事务天然一致），取值：
+
+| 值 | 触发条件 |
+|---|---|
+| `待解析` | 已保存，没有关联任何预览，且 `parse_json` 为空 |
+| `待确认` | 有 `pending` 且未过期的预览引用了它 |
+| `已应用` | 有 `confirmed` 的预览引用了它（最高优先级） |
+| `已取消` | 引用它的预览全部为 `cancelled` |
+| `已过期` | 引用它的预览为 `pending` 但已过有效期 |
+
+新增字段 `preview_ids`：引用该通知的全部预览 ID（按创建顺序）。
+
+- 优先级：`已应用` > `待确认` > `已取消` > `已过期`
+- `notifications.status` 本身仍是原始解析状态（`parsed`），**不被改写**
+- 失败确认、重复确认、取消、过期都不会误标为「已应用」
+
+### 8.1.3 预览的 `source_notice_ids`
+
+`POST /v1/previews` 的 `source_notice_ids` 会完整写入 `previews.capacity_json`。
+`GET /v1/previews/{id}` 与确认响应都会回显该列表；只传单个 `notice_id` 时也兼容。
+
 ## 9. 待确认事项
 
 见 `docs/OPEN_QUESTIONS.md`。其中影响本文件的有：
@@ -1111,6 +1158,7 @@ V4 硬性要求：「网页校验访问者与企微用户的绑定关系，不�
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v0.1 | 2026-11-20 | 初稿：按 V4 第 3 节定义 A/B/C 三个角色、7 个服务函数、9 个 HTTP 接口、8 个错误码 |
+| v1.0 | 2026-12-01 | workspace 增加 `plans[].needs_adjustment/goal_version/active_goal_version`；通知状态改为由预览派生（待解析/待确认/已应用/已取消/已过期）并新增 `preview_ids`；预览完整保存 `source_notice_ids` |
 | v0.9 | 2026-11-29 | `/v1/notices` 支持 `wecom_msg_id` 去重；新增 `/v1/notices/match` 候选匹配；通知唯一约束改为 `(user_id, wecom_msg_id)` |
 | v0.8 | 2026-11-26 | 预览记录目标版本；目标变更后旧 pending 预览确认返回 409 `GOAL_VERSION_CONFLICT` |
 | v0.7 | 2026-11-25 | 新增 `/v1/goals`、`/v1/classes`；目标的 scope/availability 存入 `user_preferences`（scope=goal:<id>） |
