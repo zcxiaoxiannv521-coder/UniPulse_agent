@@ -5,14 +5,15 @@
   "backend_base": "daede3f5bd8be86e4d309bc0316958ea20f84de0",
   "automated": {
     "command": "python -m pytest -q",
-    "passed": 476,
+    "passed": 478,
     "subtests_passed": 7,
     "warnings": 3,
-    "added_cases": 43,
+    "added_cases": 45,
     "mock_and_state_cases": 33,
     "apptest_mock_cases": 4,
     "real_tcp_http_cases": 5,
-    "apptest_real_http_cases": 1
+    "apptest_real_http_cases": 1,
+    "manual_runner_cases": 2
   },
   "real_http": {
     "transport": "127.0.0.1 TCP/Uvicorn, random port",
@@ -95,6 +96,16 @@
     "health": "passed",
     "normal_browser_uploads": "pending user feedback",
     "guide": "web/docs/C_TIMETABLE_MANUAL_20261202.md",
-    "no_real_credentials_in_evidence": true
+    "no_real_credentials_in_evidence": true,
+    "credential_refresh": {
+      "status": "verified_real_http",
+      "policy": "fresh 4-hour credentials on every control-page read; expired tokens remain rejected",
+      "snapshot_restored": true,
+      "classes_before_after": [
+        3,
+        0
+      ],
+      "raw_tokens_in_evidence": false
+    }
   }
 }
