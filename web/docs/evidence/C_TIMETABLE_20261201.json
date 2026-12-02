@@ -37,9 +37,7 @@
     ]
   },
   "browser": {
-    "status": "partial_user_verified",
-    "attempts": 3,
-    "reason": "CUA connection timed out after 30 seconds; no browser operations or screenshots completed",
+    "status": "passed_local_acceptance_scoped",
     "local_web_health": "ok",
     "manual_checklist": "web/docs/C_TIMETABLE_IMPORT_20261201.md",
     "normal_import": {
@@ -51,13 +49,7 @@
         "refresh preserves saved classes"
       ]
     },
-    "remaining": [
-      "user B file upload and new20/duplicate0 preview UI"
-    ],
-    "followup_attempt": {
-      "operation": "connect to existing local acceptance tab",
-      "result": "30-second connection timeout; no automated browser interaction completed"
-    },
+    "remaining": [],
     "repeat_import": {
       "status": "passed_user_verified",
       "evidence": "User screenshots show preview new_count=0, duplicate_count=20, conflict_count=0 and confirmation created_count=0, skipped_count=20.",
@@ -94,21 +86,40 @@
       "scope": "controlled local fault environment"
     },
     "cross_user_read_isolation": {
-      "status": "partial_direct_browser",
+      "status": "passed_combined_direct_browser_and_user_report",
       "checks_passed": [
         "B identity shown",
         "A identity/course/file/result not visible",
         "old query input empty"
       ],
-      "pending": [
-        "B file chooser upload and new20/duplicate0 preview"
-      ],
-      "reason": "file chooser automation failed; user A restored"
+      "pending": [],
+      "reason": "Direct browser verified B sees no A identity/course/file/result; user later confirmed B separation and supplied the real file-upload preview screenshot."
     },
     "lookup_survives_input_clear": {
       "status": "passed_apptest",
       "readonly": true,
       "scope_isolated": true
+    },
+    "scope": "Local controlled Word timetable acceptance: normal import, persistence, duplicates, conflicts, interrupted-confirm lookup recovery, user isolation. Not production readiness.",
+    "initial_browser_connection_history": {
+      "attempts": 3,
+      "reason": "CUA connection timed out after 30 seconds; no browser operations or screenshots completed",
+      "followup_attempt": {
+        "operation": "connect to existing local acceptance tab",
+        "result": "30-second connection timeout; no automated browser interaction completed"
+      }
+    },
+    "cross_user_upload_preview": {
+      "status": "passed_user_verified",
+      "user_report": "User explicitly confirmed both absence of A data and correct B upload preview.",
+      "preview": {
+        "unique_courses": 2,
+        "total_sessions": 20,
+        "new_count": 20,
+        "duplicate_count": 0,
+        "conflict_count": 0
+      },
+      "formal_write": "not confirmed; screenshot states preview has not written formal classes"
     }
   },
   "publication": {
@@ -135,7 +146,7 @@
     "web_url": "http://127.0.0.1:8556/",
     "storage": "separate temporary SQLite, deleted on runner shutdown",
     "health": "passed",
-    "normal_browser_uploads": "pending user feedback",
+    "normal_browser_uploads": "passed_user_verified",
     "guide": "web/docs/C_TIMETABLE_MANUAL_20261202.md",
     "no_real_credentials_in_evidence": true,
     "credential_refresh": {
@@ -148,5 +159,13 @@
       ],
       "raw_tokens_in_evidence": false
     }
+  },
+  "acceptance_summary": {
+    "status": "C_word_timetable_local_acceptance_complete",
+    "automated_passed": 483,
+    "subtests_passed": 7,
+    "team_remote_http_integration": "pending",
+    "merged": false,
+    "deployed": false
   }
 }
