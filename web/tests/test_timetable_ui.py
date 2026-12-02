@@ -168,3 +168,32 @@ def test_real_http_identity_switch_in_one_page_session(live_backend,monkeypatch)
         p=app.session_state['timetable_import']['preview']
         assert p['summary']['new_count']==20 and p['summary']['duplicate_count']==0
         assert not app.exception
+
+
+def test_lookup_result_survives_input_clear_and_navigation():
+    workspace=initial_workspace(); workspace['generated_at']='2026-11-30T09:00:00+08:00'
+    fake=Mock(is_demo=False,base='http://127.0.0.1:8000',token='user-a')
+    fake.snapshot.return_value=workspace
+    fake.preview_timetable.return_value=preview()
+    saved=preview(); saved.update(preview_id='tt_previous',status='applied',can_confirm=False,applied={'created_count':0,'skipped_count':1})
+    fake.get_timetable.side_effect=lambda pid:deepcopy(saved if pid=='tt_previous' else preview())
+    file=Mock(size=5); file.name='课表.doc'; file.getvalue.return_value=b'file!'
+    with patch('web.client.make_client',return_value=fake), patch('streamlit.file_uploader',return_value=file) as upload:
+        app=AppTest.from_file(str(APP)).run()
+        app.sidebar.radio(key='page').set_value('课表').run()
+        app.date_input(key='tt_monday').set_value(date(2026,9,7)).run()
+        button(app,'解析并预览').click().run()
+        app.text_input(key='tt_lookup_id').set_value('tt_previous')
+        button(app,'查询已有导入状态').click().run()
+        assert not app.exception
+        assert any('原导入已核实：新增 0 次课，跳过 1 条' in s.value for s in app.success)
+        upload.return_value=None
+        app.run()
+        assert app.session_state['timetable_import']['preview'] is None
+        assert app.session_state['timetable_import']['last_preview_id']=='tt_previous'
+        assert any('原导入已核实' in s.value for s in app.success)
+        app.sidebar.radio(key='page').set_value('首页').run()
+        app.sidebar.radio(key='page').set_value('课表').run()
+        assert not app.exception
+        assert app.text_input(key='tt_lookup_id').value=='tt_previous'
+        fake.confirm_timetable.assert_not_called()

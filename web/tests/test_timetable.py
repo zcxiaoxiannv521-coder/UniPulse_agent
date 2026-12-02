@@ -218,3 +218,52 @@ def test_backend_without_import_endpoint_is_explicitly_unavailable():
     with pytest.raises(ClientError,match="暂不可用") as error:
         c.preview_timetable("课表.doc",b"file","2026-09-07")
     assert error.value.code == "TIMETABLE_NOT_AVAILABLE"
+
+
+def test_input_clear_retains_last_id_for_readonly_query():
+    state,client=state_and_client()
+    change_input(state,None)
+    assert state['preview'] is None and not can_confirm(state)
+    assert state['last_preview_id']=='tt_test'
+    from web.timetable import lookup_import
+    p=preview(); p.update(status='applied',can_confirm=False,applied={'created_count':0,'skipped_count':1})
+    client.get_timetable.return_value=p
+    lookup_import(state,client,'tt_test')
+    assert state['lookup_result']['applied']['skipped_count']==1
+    assert state['preview'] is None and not can_confirm(state)
+    client.confirm_timetable.assert_not_called()
+    client.preview_timetable.assert_not_called()
+
+
+def test_readonly_lookup_ready_never_enables_old_confirmation():
+    from web.timetable import lookup_import
+    state,client=state_and_client()
+    change_input(state,None)
+    lookup_import(state,client,'tt_test')
+    assert state['lookup_result']['status']=='ready'
+    assert not can_confirm(state)
+    queue(state,'confirm'); execute(state,client)
+    client.confirm_timetable.assert_not_called()
+
+
+def test_failed_lookup_clears_stale_success_and_identity_clears_history():
+    from web.timetable import lookup_import
+    state,client=state_and_client()
+    state['lookup_result']=preview()
+    client.get_timetable.side_effect=ClientError('不存在或不属于当前用户',code='TIMETABLE_NOT_FOUND')
+    lookup_import(state,client,'tt_test')
+    assert state['lookup_result'] is None and state['lookup_error']
+    state=bind_session({'timetable_import':state},ApiClient('http://127.0.0.1:8000','new-user'))
+    assert not state['last_preview_id'] and state['lookup_result'] is None
+
+
+def test_same_id_lookup_recovers_unknown_without_confirmation():
+    from web.timetable import lookup_import
+    state,client=state_and_client()
+    state['unknown']=True; state['attempted']=True
+    p=preview();p.update(status='applied',can_confirm=False,applied={'created_count':1,'skipped_count':0})
+    client.get_timetable.return_value=p
+    lookup_import(state,client,'tt_test')
+    assert state['result']['created_count']==1 and not state['unknown']
+    client.get_timetable.assert_called_once_with('tt_test')
+    client.confirm_timetable.assert_not_called()

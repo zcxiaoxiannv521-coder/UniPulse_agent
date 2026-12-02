@@ -5,12 +5,12 @@
   "backend_base": "daede3f5bd8be86e4d309bc0316958ea20f84de0",
   "automated": {
     "command": "python -m pytest -q",
-    "passed": 478,
+    "passed": 483,
     "subtests_passed": 7,
     "warnings": 3,
-    "added_cases": 45,
-    "mock_and_state_cases": 33,
-    "apptest_mock_cases": 4,
+    "added_cases": 50,
+    "mock_and_state_cases": 37,
+    "apptest_mock_cases": 5,
     "real_tcp_http_cases": 5,
     "apptest_real_http_cases": 1,
     "manual_runner_cases": 2
@@ -52,8 +52,7 @@
       ]
     },
     "remaining": [
-      "disconnect recovery UI",
-      "cross-user isolation UI"
+      "user B file upload and new20/duplicate0 preview UI"
     ],
     "followup_attempt": {
       "operation": "connect to existing local acceptance tab",
@@ -80,6 +79,36 @@
         "navigation and credential-clear control present"
       ],
       "business_data_changed": false
+    },
+    "original_id_recovery": {
+      "status": "passed_direct_browser_combined_with_user_fault_screenshot",
+      "result": {
+        "created_count": 0,
+        "skipped_count": 20
+      },
+      "actions": [
+        "query original existing ID through authenticated web UI",
+        "no new preview or confirm submitted for recovery",
+        "restore user A and leave verified result visible"
+      ],
+      "scope": "controlled local fault environment"
+    },
+    "cross_user_read_isolation": {
+      "status": "partial_direct_browser",
+      "checks_passed": [
+        "B identity shown",
+        "A identity/course/file/result not visible",
+        "old query input empty"
+      ],
+      "pending": [
+        "B file chooser upload and new20/duplicate0 preview"
+      ],
+      "reason": "file chooser automation failed; user A restored"
+    },
+    "lookup_survives_input_clear": {
+      "status": "passed_apptest",
+      "readonly": true,
+      "scope_isolated": true
     }
   },
   "publication": {

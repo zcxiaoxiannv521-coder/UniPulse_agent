@@ -5,7 +5,7 @@ from hashlib import sha256
 import streamlit as st
 from web.client import ClientError, TZ, parse_time
 from web.timetable import (bind_session, change_input, can_confirm, queue,
-                           reconcile, execute, validate_upload, ROW_STATES)
+                           reconcile, execute, validate_upload, lookup_import, ROW_STATES)
 
 
 def _view_range(result):
@@ -98,6 +98,32 @@ def render_import(client):
         st.success(f"已导入 {result['created_count']} 次课，跳过 {result['skipped_count']} 条重复课次。")
         st.caption(f"导入范围：{result['date_from']} 至 {result['date_to']}。课表来自重新读取的共享后端数据。")
         st.button("查看导入日期范围", key="tt_view_result", on_click=_view_range, args=(result,))
+    with st.container(border=True):
+        st.subheader("查询已有导入")
+        st.caption("按原导入编号核对结果，不会重新上传或提交。清空文件或切换页面后仍可查询；整页刷新后可手动填写编号。")
+        with st.form("tt_lookup_form"):
+            lookup_id = st.text_input("导入编号", value=state.get("last_preview_id") or "", key="tt_lookup_id",
+                                      placeholder="tt_ 开头的导入编号", disabled=unavailable or busy)
+            queried = st.form_submit_button("查询已有导入状态", disabled=unavailable or busy)
+        if queried:
+            with st.spinner("正在核对原导入结果…"):
+                lookup_import(state, client, lookup_id.strip())
+        if state.get("lookup_error"):
+            st.error(state["lookup_error"])
+        found = state.get("lookup_result")
+        if found:
+            st.caption(f"编号：{found['preview_id']} · 文件：{found['source_filename']}")
+            if found["status"] == "applied":
+                counts = found["applied"]
+                st.success(f"原导入已核实：新增 {counts['created_count']} 次课，跳过 {counts['skipped_count']} 条重复课次。")
+                st.caption(f"导入范围：{found['date_from']} 至 {found['date_to']}")
+                st.button("查看已核实导入的课表", key="tt_lookup_view", on_click=_view_range, args=(found,))
+            elif found["status"] == "ready":
+                st.info("该草稿尚未确认。此处仅查询，不会提交导入；需要继续导入时请核对文件和日期并重新解析。")
+            elif found["status"] == "blocked":
+                st.error(found["blocked_reason"] or "该草稿存在冲突，不能导入。")
+            else:
+                st.warning("该草稿已过期，不能确认；已保存的正式课表不受影响。")
     if state.get("request"):
         with st.spinner("正在解析并生成预览…" if state["phase"] == "preview" else "正在确认或查询导入结果，请勿重复点击…"):
             execute(state, client, uploaded.name if uploaded else None, data, monday.isoformat() if monday else None)

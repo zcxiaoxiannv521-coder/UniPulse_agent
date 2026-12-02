@@ -2,6 +2,7 @@
 from datetime import date
 from hashlib import sha256
 from pathlib import PurePath
+import re
 
 from web.client import ClientError, parse_time
 
@@ -87,7 +88,8 @@ def bind_session(session, client):
             if key.startswith("tt_"):
                 del session[key]
         state = {"scope": scope, "fingerprint": None, "preview": None, "result": None,
-                 "attempted": False, "unknown": False, "checked": False, "phase": "idle", "error": ""}
+                 "attempted": False, "unknown": False, "checked": False, "phase": "idle", "error": "",
+                 "last_preview_id": "", "lookup_result": None, "lookup_error": ""}
         session["timetable_import"] = state
     return state
 
@@ -100,9 +102,39 @@ def change_input(state, fingerprint):
             state["checked"] = False
             return
         scope = state["scope"]
+        history = {k:state.get(k) for k in ("last_preview_id", "lookup_result", "lookup_error")}
+        if state.get("preview") and not history.get("last_preview_id"):
+            history["last_preview_id"] = state["preview"]["preview_id"]
         state.clear()
         state.update(scope=scope, fingerprint=fingerprint, preview=None, result=None,
-                     attempted=False, unknown=False, checked=False, phase="idle", error="")
+                     attempted=False, unknown=False, checked=False, phase="idle", error="", **history)
+
+
+def lookup_import(state, client, preview_id):
+    """按原编号只读恢复结果；从不新建草稿或重新确认。"""
+    state["lookup_result"] = None
+    state["lookup_error"] = ""
+    if not isinstance(preview_id, str) or not re.fullmatch(r"tt_[A-Za-z0-9_-]{1,100}", preview_id):
+        state["lookup_error"] = "请输入有效的导入编号（以 tt_ 开头）。"
+        return
+    try:
+        p = client.get_timetable(preview_id)
+        validate_preview(p, preview_id)
+        if p["status"] == "applied":
+            validate_result(p, preview_id, query=True)
+        state["lookup_result"] = p
+        state["last_preview_id"] = preview_id
+        # 只更新相同的当前草稿；查询别的记录不能解锁待核实的确认。
+        current = state.get("preview")
+        if current and current["preview_id"] == preview_id:
+            state["preview"], state["checked"] = p, True
+            if p["status"] == "applied":
+                state["result"] = validate_result(p, preview_id, query=True)
+                state["unknown"], state["error"] = False, ""
+            elif p["status"] == "expired":
+                state["unknown"] = False
+    except ClientError as exc:
+        state["lookup_error"] = str(exc)
 
 
 def can_confirm(state):
@@ -149,6 +181,8 @@ def execute(state, client, filename=None, data=None, monday=None):
     try:
         if action == "preview":
             state["preview"] = client.preview_timetable(filename, data, monday)
+            state["last_preview_id"] = state["preview"]["preview_id"]
+            state["lookup_result"], state["lookup_error"] = None, ""
             state["checked"] = True
         elif action == "confirm":
             pid = state["preview"]["preview_id"]
