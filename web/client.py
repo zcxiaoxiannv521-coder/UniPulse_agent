@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
 FIXTURE = Path(__file__).parent / "fixtures" / "workspace.json"
@@ -271,7 +271,11 @@ class ApiClient:
         if parts.scheme != "https" and parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise ClientError("远程后端须使用 HTTPS；仅本机开发允许 HTTP。")
         self.base, self.token = base.rstrip("/"), token
-        self.opener = build_opener(NoRedirect())
+        # Local credentials stay on the loopback connection, regardless of system proxies.
+        handlers = [NoRedirect()]
+        if parts.hostname in {"localhost", "127.0.0.1", "::1"}:
+            handlers.append(ProxyHandler({}))
+        self.opener = build_opener(*handlers)
 
     def _request(self, method, path, payload=None, *, raw_data=None, content_type=None, timeout=20):
         headers = {"Accept": "application/json"}

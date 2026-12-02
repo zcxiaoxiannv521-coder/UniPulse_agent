@@ -17,6 +17,7 @@ data/*.sqlite3
 # 环境变量与密钥（严禁提交）
 .env
 .env.local
+.runtime/
 
 # 系统与编辑器
 .DS_Store

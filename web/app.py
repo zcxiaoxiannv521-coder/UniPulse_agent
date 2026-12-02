@@ -267,6 +267,10 @@ def preview_card(action):
 def task_card(task):
     with st.container(border=True):
         st.write(("✓ " if task["status"]=="done" else "□ ")+task["title"])
+        if task.get("detail"):
+            st.write("备注：" + task["detail"])
+        if task.get("due_at"):
+            st.caption(f"截止：{parse_time(task['due_at']).astimezone(TZ):%Y-%m-%d %H:%M}")
         st.caption(f"{status_label(task['status'])} · {'必做' if task.get('required',True) else '选做'} · {'当前范围内' if task.get('included',True) else '已移出范围'}")
         st.write(f"剩余估时 {task['remaining_minutes']} 分钟 · 累计学习 {task['actual_minutes']} 分钟")
         if task.get("feedback"):

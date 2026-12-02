@@ -57,6 +57,16 @@ class PageTests(unittest.TestCase):
         app.sidebar.radio(key="page").set_value("计划").run()
         self.assertFalse(app.exception)
 
+    def test_task_card_displays_backend_notes_and_deadline(self):
+        state = initial_workspace()
+        state["tasks"][0].update(detail="同步核对备注", due_at="2026-12-03T18:00:00+08:00")
+        with patch("web.client.initial_workspace", return_value=state):
+            app = AppTest.from_file(str(APP), default_timeout=45).run()
+        app.sidebar.radio(key="page").set_value("任务").run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("备注：同步核对备注" in text.value for text in app.markdown))
+        self.assertTrue(any("截止：2026-12-03 18:00" in text.value for text in app.caption))
+
     def test_api_mode_week_uses_backend_time(self):
         """浏览器在 11/26，但后端 generated_at 是 11/30：课表要按后端周显示。"""
         state = initial_workspace()
