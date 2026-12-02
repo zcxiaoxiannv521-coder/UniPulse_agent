@@ -24,7 +24,9 @@ from web.client import clear_access
 st.set_page_config(page_title="中大校园工作台", page_icon="🎓", layout="wide", initial_sidebar_state="expanded")
 st.html("<script>" + (Path(__file__).parent / "assets" / "zh-CN.js").read_text(encoding="utf-8") + "</script>", unsafe_allow_javascript=True)
 st.markdown("""<style>
-[data-testid="stToolbar"]{display:none!important}
+/* 当前 Streamlit 把侧栏展开按钮放在顶部工具栏，不能隐藏整栏。 */
+[data-testid="stExpandSidebarButton"]{display:inline-flex;gap:.35rem;width:auto}
+[data-testid="stExpandSidebarButton"]::after{content:"展开导航";font-size:.95rem;color:#164b35}
 .block-container{max-width:1480px;padding-top:1.8rem;padding-bottom:2.5rem}
 [data-testid="stSidebar"]{background:#edf3ef;border-right:1px solid #d9e5dd}
 h1,h2,h3{color:#164b35}h1{font-size:2rem!important}
