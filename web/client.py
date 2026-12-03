@@ -36,6 +36,20 @@ def clear_access(session):
             del session[key]
 
 
+def accept_access_link(session, query):
+    """Consume a short-lived link into this session; B still verifies the Token."""
+    if "token" not in query:
+        return
+    values = query.get_all("token") if hasattr(query, "get_all") else [query.get("token")]
+    del query["token"]
+    if len(values) != 1 or not isinstance(values[0], str) or not values[0].strip() or len(values[0]) > 4096:
+        raise ClientError("网页访问链接无效，请回企微重新获取。")
+    token = values[0].strip()
+    if session.get("api_token") != token:
+        clear_access(session)
+        session["api_token"] = token
+
+
 def parse_time(value):
     try:
         dt = datetime.fromisoformat(value)

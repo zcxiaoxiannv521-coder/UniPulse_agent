@@ -6,7 +6,7 @@ import sqlite3
 import time
 from contextvars import ContextVar
 from contextlib import closing
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlencode
 
 from backend_client import BackendClient, BackendError
 from long_term_memory import search_terms
@@ -46,6 +46,16 @@ class BackendTaskStore(TaskStore):
 
     def end_turn(self,token):
         self._turn.reset(token)
+
+    def dashboard_link(self, scope):
+        base = os.getenv('UNIPULSE_DASHBOARD_BASE_URL', '').strip()
+        parsed = urlparse(base)
+        if (parsed.scheme not in {'http', 'https'} or not parsed.hostname or
+                parsed.username or parsed.password or parsed.query or parsed.fragment or
+                (parsed.scheme == 'http' and parsed.hostname not in {'localhost', '127.0.0.1', '::1'})):
+            raise TaskValidationError('网页入口尚未正确配置，请检查 UNIPULSE_DASHBOARD_BASE_URL。')
+        identity = self.client.identity(self._scope(scope))
+        return base.rstrip('/') + '/?' + urlencode({'token': identity.token})
 
     def _invalidate(self):
         turn=self._turn.get()

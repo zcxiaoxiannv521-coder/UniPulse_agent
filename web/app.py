@@ -19,7 +19,7 @@ from web.view_model import agenda_for_day, plan_is_current
 from web.i18n import status_label, system_text, change_value
 from web.timetable import bind_session
 from web.timetable_ui import render_import
-from web.client import clear_access
+from web.client import clear_access, accept_access_link
 
 st.set_page_config(page_title="中大校园工作台", page_icon="🎓", layout="wide", initial_sidebar_state="expanded")
 st.html("<script>" + (Path(__file__).parent / "assets" / "zh-CN.js").read_text(encoding="utf-8") + "</script>", unsafe_allow_javascript=True)
@@ -72,6 +72,12 @@ def change_page(name):
 
 st.markdown('<div class="school-head"><div><div class="school-name">中山大学 · 校园智能助手</div><div class="school-en">个人校园事务工作台</div></div><div class="motto">博学 · 审问 · 慎思 · 明辨 · 笃行</div></div>', unsafe_allow_html=True)
 api_mode = bool(os.getenv("UNIPULSE_API_BASE", "").strip())
+if api_mode:
+    try:
+        accept_access_link(st.session_state, st.query_params)
+    except ClientError as exc:
+        st.error(str(exc))
+        st.stop()
 if api_mode and not st.session_state.get("api_token") and not (os.getenv("UNIPULSE_LOCAL_TEST") == "1" and os.getenv("UNIPULSE_API_TOKEN")):
     st.info("后端联调模式：请提供本次会话的测试访问凭据。")
     with st.form("access_form"):
