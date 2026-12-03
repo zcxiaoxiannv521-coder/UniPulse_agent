@@ -251,6 +251,24 @@ class AgentHarness:
         print("操作：confirm_tasks；状态：已保存并重查。", flush=True)
         return AgentReply("已记下：" + ("\n\n" if len(tasks) > 1 else "") + format_tasks(tasks), preview["action_id"])
 
+    def build_tools(self, notice_mode=False):
+        """可用工具列表：改期工具只要后端支持就始终暴露，是否调用由提示词约束。"""
+        tools = [*TOOLS, DELETE_TOOL, COMPLETE_TOOL]
+        if hasattr(self.task_store, "record_progress"):
+            tools += [PROGRESS_TOOL, TIME_TOOL]
+        if hasattr(self.task_store, "plan_preview"):
+            tools.append(PREVIEW_TOOL)
+        if notice_mode:
+            tools = deepcopy(tools)
+            save = next((t for t in tools if t["function"]["name"] == "save_tasks"), None)
+            if save is not None:
+                save["function"]["parameters"]["properties"]["tasks"]["maxItems"] = 1
+                save["function"]["description"] = (
+                    "从当前通知提取并保存一个主任务；普通课程/作业通知使用此工具。"
+                )
+            tools = [t for t in tools if t["function"]["name"] != "delete_tasks"]
+        return tools
+
     def _format_exam_preview(self, result):
         notice = result["notice"]
         exam = result["exam"]
@@ -283,6 +301,7 @@ class AgentHarness:
                 f"排程缺口：无（需要 {capacity.get('required_minutes', 0)} 分钟，"
                 f"已排 {capacity.get('kept_minutes', 0)} 分钟）。"
             )
+        lines.append("目前只是改期预览，考试时间和正式计划尚未修改。")
         code = preview.get("confirm_code")
         lines.append(f"回复「确认 {code}」应用；{preview.get('expires_at')} 前有效。")
         return "\n".join(lines)
@@ -290,7 +309,7 @@ class AgentHarness:
     def _confirm_exam(self, scope, code=None):
         pending = self._exam_pending.get(scope)
         if not pending:
-            return AgentReply("现在没有待确认的考试改期预览。")
+            return AgentReply("现在没有待确认的考试改期预览；如果刚重启过机器人，A 目前不能自动恢复草稿，请重新发送通知生成预览。")
         if code:
             allowed = {str(pending["code"]).lower(), str(pending["id"]).lower()}
             if code.strip().lower() not in allowed:
@@ -300,17 +319,60 @@ class AgentHarness:
                 scope, pending["id"], expected_version=pending.get("version")
             )
         except TaskValidationError as error:
-            return AgentReply(str(error))
+            code = getattr(error, "code", None)
+            messages = {
+                "PREVIEW_EXPIRED": "预览已过期，考试和计划都没有修改；请重新发送通知生成新预览。",
+                "VERSION_CONFLICT": "考试或计划已有更新，本次没有提交；请重新获取最新课表/计划后再生成预览。",
+                "PREVIEW_NOT_PENDING": "该预览已经确认或取消，本次没有重复提交。",
+                "EXAM_NOT_FOUND": "未找到对应考试，本次没有修改。",
+                "NOTICE_NOT_FOUND": "原始通知记录不存在，本次没有修改。",
+            }
+            if code in {"PREVIEW_EXPIRED", "PREVIEW_NOT_PENDING"}:
+                self._exam_pending.pop(scope, None)
+            return AgentReply(messages.get(code, str(error)))
+
         self._exam_pending.pop(scope, None)
-        prefix = "这次改期已经确认过，没有重复写入。" if result.get("duplicate") else "已确认并写入正式数据。"
+        duplicate = bool(result.get("duplicate"))
+        prefix = "这次改期已经确认过，没有重复写入。" if duplicate else "已确认并写入正式数据。"
+        applied = result.get("applied") or {}
+        expected_start = pending.get("new")
         try:
             workspace = self.task_store._workspace(scope)
-            exams = workspace.get("exams") or workspace.get("events") or []
-            exam = next((e for e in exams if e.get("id") == pending["exam_id"]), None)
-            tail = f"\n当前考试时间：{exam.get('start_at')}" if exam else ""
-        except BackendError:
-            tail = "\n后端已确认，但重查暂时失败；请稍后在网页核对。"
-        return AgentReply(prefix + tail)
+        except TaskValidationError:
+            return AgentReply(prefix + "\n后端确认结果已返回，但工作台复核失败；请稍后在网页核对。")
+
+        exams = workspace.get("exams") or workspace.get("events") or []
+        exam = next((e for e in exams if e.get("id") == pending["exam_id"]), None)
+        plans = workspace.get("plans") or []
+        plan = next((p for p in plans if p.get("id") == applied.get("plan_id")), None)
+        exam_change = applied.get("exam") or {}
+        problems = []
+        if exam is None:
+            problems.append("考试未在工作台找到")
+        else:
+            if expected_start and exam.get("start_at") != expected_start:
+                problems.append(f"考试时间为 {exam.get('start_at')}，与预览的新时间 {expected_start} 不一致")
+            expected_version = exam_change.get("exam_version")
+            if expected_version is not None and int(exam.get("version") or 0) != int(expected_version):
+                problems.append(f"考试版本为 {exam.get('version')}，与确认结果 {expected_version} 不一致")
+        if plan is None:
+            problems.append("确认后的计划未在工作台找到")
+        else:
+            if applied.get("plan_version") is not None and int(plan.get("version") or 0) != int(applied["plan_version"]):
+                problems.append(f"计划版本为 {plan.get('version')}，与确认结果 {applied['plan_version']} 不一致")
+        if problems:
+            return AgentReply(prefix + "\n但工作台复核发现不一致：" + "；".join(problems) + "。请到网页核对，不要当作已同步。")
+
+        lines = [prefix]
+        lines.append(
+            f"考试：{exam.get('title') or pending['exam_id']}，"
+            f"{exam.get('start_at')}（版本 {exam.get('version')}）"
+        )
+        lines.append(
+            f"当前计划：第 {plan.get('version')} 版，"
+            f"needs_adjustment={bool(plan.get('needs_adjustment'))}"
+        )
+        return AgentReply("\n".join(lines))
 
     async def handle(self, text, api_key, scope, message_id, history, on_text=None):
         token=None
@@ -322,7 +384,7 @@ class AgentHarness:
                 if hasattr(self.task_store, "dashboard_link"):
                     return AgentReply("[打开我的任务看板](" + self.task_store.dashboard_link(scope) + ")\n链接短时有效，请勿转发。", sensitive=True)
                 return AgentReply("当前 Agent 尚未提供网页入口，请检查网页链接配置。")
-            exam_confirm = re.fullmatch(r"确认\s*([A-Za-z0-9_-]{3,})?", normalized)
+            exam_confirm = re.fullmatch(r"确认\s*([A-Za-z0-9_-]{3,})", normalized)
             if exam_confirm and scope in self._exam_pending:
                 return await asyncio.to_thread(self._confirm_exam, scope, exam_confirm.group(1))
             quick = explicit_task_command(text)
@@ -393,20 +455,11 @@ class AgentHarness:
             if errand:
                 return await asyncio.to_thread(self.save_tasks,scope,message_id,[errand],text)
             notice_mode = is_notice(clean_text)
-            available_tools = [*TOOLS, DELETE_TOOL, COMPLETE_TOOL]
-            if hasattr(self.task_store,'record_progress'):
-                available_tools += [PROGRESS_TOOL,TIME_TOOL]
-            # Always advertise capabilities. The model interprets natural wording;
-            # execution still validates ownership, negation, ambiguity and replay IDs.
+            # 能力始终对模型可见；是否调用由系统提示的业务规则约束，不靠关键词猜测。
+            available_tools = self.build_tools(notice_mode)
             deletion_requested = not mutation_blocked(clean_text, "delete")
             if completion_signal(clean_text) and not deletion_signal(clean_text):
                 deletion_requested = False
-            if not notice_mode and hasattr(self.task_store, "plan_preview") and re.search(r"改期|改到|改成|预览", clean_text):
-                available_tools = [*available_tools, PREVIEW_TOOL]
-            if notice_mode:
-                available_tools = deepcopy(TOOLS[:1])
-                available_tools[0]["function"]["parameters"]["properties"]["tasks"]["maxItems"] = 1
-                available_tools[0]["function"]["description"] = "从当前通知提取并保存一个主任务，保留活动时间和必要截止点。"
             context = await asyncio.to_thread(self._context,scope,text)
             draft = pending["tasks"] if pending else None
             if self.runtime is not None:
@@ -465,6 +518,12 @@ class AgentHarness:
                         or not hasattr(self.task_store, "plan_preview")
                         or re.search(r"不要|假如|如果", text)):
                     raise TaskValidationError("本次未生成改期预览，请明确通知原文和新考试时间。")
+                existing = self._exam_pending.get(scope)
+                if existing:
+                    raise TaskValidationError(
+                        f"已经有一份待确认的改期预览（{existing.get('code')}）。"
+                        "请先确认它，或等它过期后再生成新的预览。"
+                    )
                 result = self.task_store.plan_preview(
                     scope,
                     notice_text=arguments["notice_text"],
@@ -478,6 +537,7 @@ class AgentHarness:
                     "code": preview.get("confirm_code"),
                     "version": preview.get("expected_version"),
                     "exam_id": result["exam"].get("id"),
+                    "new": preview.get("new"),
                 }
                 print("工具调用：preview_exam_change；状态：已生成 B 预览，等待用户确认。", flush=True)
                 return AgentReply(self._format_exam_preview(result))
