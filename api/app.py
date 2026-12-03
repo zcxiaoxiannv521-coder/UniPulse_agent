@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from api import auth, compat
 from database.connection import DB_PATH, init_db
+from services import demo_bootstrap
 from services import clock, preview, queries
 
 API_VERSION = "0.3.0"
@@ -71,8 +72,16 @@ def _error(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """启动时建表并检查认证配置；配置不对就不对外提供服务。"""
-    init_db()
-    auth.ensure_configured()
+    with demo_bootstrap.startup_lock() as db_path:
+        init_db()
+        auth.ensure_configured()
+        summary = demo_bootstrap.bootstrap_demo_data(db_path, lock_held=True)
+        if summary.get("status") == "initialized":
+            logging.getLogger("unipulse.bootstrap").info("演示数据初始化完成")
+        elif summary.get("status") == "skipped":
+            logging.getLogger("unipulse.bootstrap").info(
+                "演示初始化跳过：%s", summary.get("reason")
+            )
     install_log_redaction()
     yield
 

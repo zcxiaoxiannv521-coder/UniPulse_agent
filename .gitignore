@@ -13,6 +13,7 @@ venv/
 data/*.db
 data/*.db-journal
 data/*.sqlite3
+data/*.lock
 
 # 环境变量与密钥（严禁提交）
 .env

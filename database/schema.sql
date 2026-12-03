@@ -289,3 +289,12 @@ CREATE TABLE IF NOT EXISTS dashboard_sessions (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON dashboard_sessions(user_id);
+
+-- 演示启动初始化状态（不参与业务空库判断；仅本机制使用）
+CREATE TABLE IF NOT EXISTS demo_bootstrap_state (
+    id            TEXT PRIMARY KEY CHECK (id = 'demo'),
+    status        TEXT NOT NULL CHECK (status IN ('in_progress', 'complete')),
+    wecom_hash    TEXT,
+    started_at    TEXT NOT NULL,
+    completed_at  TEXT
+);
