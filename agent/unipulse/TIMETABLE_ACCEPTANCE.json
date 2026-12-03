@@ -1,0 +1,180 @@
+{
+  "time": "2026-12-01T20:00:46+08:00",
+  "feature": "WeCom timetable file import",
+  "base_commit": "2727b8e",
+  "tests_run": 34,
+  "passed": true,
+  "failures": 0,
+  "errors": 0,
+  "http_transport": "real localhost TCP, official B, temporary SQLite",
+  "http_checks": [
+    {
+      "method": "POST",
+      "path": "/v1/agent/identity",
+      "status": 404
+    },
+    {
+      "method": "POST",
+      "path": "/v1/agent/identity",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/v1/agent/identity",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/tasks/tk_demo_ch3",
+      "status": 409
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/agent/identity",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tasks",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/agent/identity",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/tasks/tk_e15080b01b00",
+      "status": 404
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tasks/tk_e15080b01b00/progress",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tasks/tk_e15080b01b00/time",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tasks/tk_e15080b01b00/progress",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/tasks/tk_e15080b01b00",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/agent/identity",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/classes",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/classes",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspace",
+      "status": 200
+    }
+  ],
+  "real_wecom_file_tested": false,
+  "personal_timetables_uploaded": false,
+  "actual_local_sample_counts": [
+    {
+      "term": "2025-1",
+      "courses": 14,
+      "rules": 24,
+      "sessions": 227
+    },
+    {
+      "term": "2025-2",
+      "courses": 17,
+      "rules": 26,
+      "sessions": 273
+    },
+    {
+      "term": "2026-1",
+      "courses": 13,
+      "rules": 27,
+      "sessions": 221
+    }
+  ],
+  "post_sync_verification": {
+    "upstream_a_commit": "aea5170",
+    "tests_run": 34,
+    "passed": true,
+    "scope": "A automated tests including real localhost HTTP; real WeCom file receipt not tested"
+  }
+}

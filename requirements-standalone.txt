@@ -1,0 +1,3 @@
+-r requirements.txt
+-r web/requirements.txt
+-r agent/unipulse/requirements.txt

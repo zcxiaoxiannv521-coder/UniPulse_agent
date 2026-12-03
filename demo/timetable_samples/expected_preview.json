@@ -1,0 +1,18 @@
+{
+  "first_week_monday": "2026-09-07",
+  "source_filename": "sample_2026_fall.doc",
+  "term_label": "2026学年度第一学期脱敏样例课表",
+  "status": "ready",
+  "can_confirm": true,
+  "summary": {
+    "unique_courses": 2,
+    "total_sessions": 20,
+    "new_count": 20,
+    "duplicate_count": 0,
+    "conflict_count": 0,
+    "missing_location_count": 0
+  },
+  "date_from": "2026-09-07",
+  "date_to": "2026-12-23",
+  "note": "数据结构：1-4 周每周一，共 4 次；大学英语：1-16 周每周三，共 16 次。统计按 expand_rules 展开后的实际课次计数，不是规则条数。"
+}

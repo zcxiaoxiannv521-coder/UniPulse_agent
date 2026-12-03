@@ -162,3 +162,83 @@ def test_rollback_when_session_insert_fails(conn, monkeypatch):
         "SELECT COUNT(*) AS n FROM courses WHERE name = '数据结构'"
     ).fetchone()["n"]
     assert after == before      # 课程没有被单独留下
+
+
+# ---------------------------------------------------------------- 并发与事务保护（本轮）
+def test_conflict_does_not_modify_existing_sessions(conn):
+    before = [tuple(r) for r in conn.execute("SELECT * FROM class_sessions")]
+
+    with pytest.raises(classes.ClassError) as excinfo:
+        classes.add_class(
+            seed_module.DEMO_USER_ID,
+            {"course": "冲突课", "location": "",
+             "start_at": "2026-11-30T10:30:00+08:00",
+             "end_at": "2026-11-30T11:00:00+08:00"},
+            conn=conn,
+        )
+    assert excinfo.value.code == "CLASS_TIME_CONFLICT"
+    after = [tuple(r) for r in conn.execute("SELECT * FROM class_sessions")]
+    assert before == after
+
+
+def test_adjacent_class_is_not_conflict(conn):
+    result = classes.add_class(
+        seed_module.DEMO_USER_ID,
+        {"course": "紧邻课程", "location": "",
+         "start_at": "2026-11-30T11:30:00+08:00",
+         "end_at": "2026-11-30T12:30:00+08:00"},
+        conn=conn,
+    )
+    assert result["class"]["course"] == "紧邻课程"
+
+
+def test_concurrent_overlap_only_one_succeeds(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    monkeypatch.setenv(clock.ENV_TIME_MODE, "demo")
+    monkeypatch.setenv(clock.ENV_DEMO_NOW, "2026-11-30T09:00:00+08:00")
+    path = tmp_path / "classes_race.db"
+    init_db(path)
+    setup = get_connection(path)
+    seed_module.seed(setup)
+    setup.close()
+
+    barrier = threading.Barrier(2)
+
+    def add():
+        connection = get_connection(path)
+        try:
+            barrier.wait(timeout=5)
+            return classes.add_class(
+                seed_module.DEMO_USER_ID,
+                {"course": "并发课程", "location": "",
+                 "start_at": "2026-12-05T09:00:00+08:00",
+                 "end_at": "2026-12-05T10:00:00+08:00"},
+                conn=connection,
+            )
+        finally:
+            connection.close()
+
+    results, errors = [], []
+    def run():
+        try:
+            results.append(add())
+        except classes.ClassError as exc:
+            errors.append(exc.code)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda _: run(), range(2)))
+
+    check = get_connection(path)
+    try:
+        count = check.execute(
+            "SELECT COUNT(*) AS n FROM class_sessions "
+            "WHERE session_date = '2026-12-05' AND start_time = '09:00'"
+        ).fetchone()["n"]
+    finally:
+        check.close()
+
+    assert count == 1
+    assert len(results) == 1
+    assert errors == ["CLASS_TIME_CONFLICT"]

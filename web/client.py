@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
 FIXTURE = Path(__file__).parent / "fixtures" / "workspace.json"
@@ -25,6 +25,15 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         # 不将认证头跟随重定向带到另一个地址。
         return None
+
+
+def clear_access(session):
+    """退出当前网页身份；不删除后端数据或其他浏览器会话。"""
+    private_keys = {"api_token", "timetable_import", "chat_history", "last_pending",
+                    "expired_notice_version", "goal_select", "flash", "flash_error"}
+    for key in list(session):
+        if key in private_keys or key.startswith("tt_"):
+            del session[key]
 
 
 def parse_time(value):
@@ -262,18 +271,22 @@ class ApiClient:
         if parts.scheme != "https" and parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise ClientError("远程后端须使用 HTTPS；仅本机开发允许 HTTP。")
         self.base, self.token = base.rstrip("/"), token
-        self.opener = build_opener(NoRedirect())
+        # Local credentials stay on the loopback connection, regardless of system proxies.
+        handlers = [NoRedirect()]
+        if parts.hostname in {"localhost", "127.0.0.1", "::1"}:
+            handlers.append(ProxyHandler({}))
+        self.opener = build_opener(*handlers)
 
-    def _request(self, method, path, payload=None):
+    def _request(self, method, path, payload=None, *, raw_data=None, content_type=None, timeout=20):
         headers = {"Accept": "application/json"}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        data = None if payload is None else json.dumps(payload).encode()
+        data = raw_data if raw_data is not None else (None if payload is None else json.dumps(payload).encode())
         if data is not None:
-            headers["Content-Type"] = "application/json"
+            headers["Content-Type"] = content_type or "application/json"
         request = Request(self.base + "/v1" + path, data=data, headers=headers, method=method)
         try:
-            with self.opener.open(request, timeout=20) as response:
+            with self.opener.open(request, timeout=timeout) as response:
                 body = json.load(response)
         except HTTPError as exc:
             # 后端错误体是 {"ok": false, "error": {"code", "message"}}，
@@ -289,7 +302,10 @@ class ApiClient:
             code = error.get("code") if isinstance(error, dict) else None
             server_message = error.get("message") if isinstance(error, dict) else None
 
-            if code in {"VERSION_CONFLICT", "EXAM_VERSION_CONFLICT"}:
+            if path == "/timetables/preview" and exc.code in {404, 405}:
+                code = "TIMETABLE_NOT_AVAILABLE"
+                message = "当前后端尚未提供课表导入接口，暂不可用。请联系 B 部署支持版本。"
+            elif code in {"VERSION_CONFLICT", "EXAM_VERSION_CONFLICT"}:
                 message = "数据已变化，请刷新后重新预览。"
             elif code == "PREVIEW_EXPIRED":
                 message = "预览已过期，请重新生成。"
@@ -383,6 +399,30 @@ class ApiClient:
 
     def add_class(self, payload, expected_version):
         return self._request("POST", "/classes", {"payload": payload, "expected_version": expected_version})
+
+    def preview_timetable(self, filename, data, first_week_monday):
+        from web.timetable import validate_upload, validate_preview
+        validate_upload(filename, len(data), first_week_monday)
+        boundary = "unipulse-" + uuid4().hex
+        # 移除路径和头部分隔字符；不记录文件内容或认证头。
+        name = filename.replace("\\", "/").split("/")[-1].replace('"', "_").replace("\r", "_").replace("\n", "_")
+        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="first_week_monday"\r\n\r\n'
+                f'{first_week_monday}\r\n--{boundary}\r\n'
+                f'Content-Disposition: form-data; name="file"; filename="{name}"\r\n'
+                'Content-Type: application/octet-stream\r\n\r\n').encode() + data + f'\r\n--{boundary}--\r\n'.encode()
+        result = self._request("POST", "/timetables/preview", raw_data=body,
+                               content_type="multipart/form-data; boundary=" + boundary, timeout=60)
+        return validate_preview(result)
+
+    def get_timetable(self, preview_id):
+        from web.timetable import validate_preview
+        result = self._request("GET", "/timetables/" + quote(preview_id, safe=""))
+        return validate_preview(result, preview_id)
+
+    def confirm_timetable(self, preview_id):
+        from web.timetable import validate_result
+        result = self._request("POST", "/timetables/" + quote(preview_id, safe="") + "/confirm", timeout=60)
+        return validate_result(result, preview_id)
 
     def record_progress(self, task_id, payload, expected_version):
         return self._request("POST", "/tasks/" + quote(task_id, safe="") + "/progress", {"payload": payload, "expected_version": expected_version})

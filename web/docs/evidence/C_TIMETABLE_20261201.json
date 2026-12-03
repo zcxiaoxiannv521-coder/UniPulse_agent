@@ -1,0 +1,171 @@
+{
+  "date": "2026-12-01",
+  "branch": "feat/c-timetable-import-20261201",
+  "dev_base": "b850f019dbf6ea94860677af307c3f8785aaf60d",
+  "backend_base": "daede3f5bd8be86e4d309bc0316958ea20f84de0",
+  "automated": {
+    "command": "python -m pytest -q",
+    "passed": 483,
+    "subtests_passed": 7,
+    "warnings": 3,
+    "added_cases": 50,
+    "mock_and_state_cases": 37,
+    "apptest_mock_cases": 5,
+    "real_tcp_http_cases": 5,
+    "apptest_real_http_cases": 1,
+    "manual_runner_cases": 2
+  },
+  "real_http": {
+    "transport": "127.0.0.1 TCP/Uvicorn, random port",
+    "database": "temporary isolated SQLite",
+    "parser": "A real timetable_parser.py",
+    "sample": "demo/timetable_samples/sample_2026_fall.doc",
+    "expected_unique_courses": 2,
+    "expected_sessions": 20,
+    "checks": [
+      "preview does not write classes",
+      "confirm creates 20",
+      "repeat confirmation does not duplicate",
+      "reupload skips 20 duplicates",
+      "expired preview queried and rejected",
+      "other user cannot read or confirm",
+      "workspace refreshed with imported classes and teacher",
+      "new conflict after preview does not write or claim success",
+      "confirmation response dropped after real database commit; original ID lookup recovers 20 created",
+      "confirmation response and first lookup dropped; later query recovers without reposting",
+      "confirmation dropped before forwarding; no writes, no success, no automatic retry"
+    ]
+  },
+  "browser": {
+    "status": "passed_local_acceptance_scoped",
+    "local_web_health": "ok",
+    "manual_checklist": "web/docs/C_TIMETABLE_IMPORT_20261201.md",
+    "normal_import": {
+      "status": "passed_user_verified",
+      "evidence": "User screenshots show imported timetable for Sep 7 data structures and Sep 9 college English; user explicitly confirmed courses remain after refresh.",
+      "checks": [
+        "preview/confirmation output visible",
+        "imported historical week displayed",
+        "refresh preserves saved classes"
+      ]
+    },
+    "remaining": [],
+    "repeat_import": {
+      "status": "passed_user_verified",
+      "evidence": "User screenshots show preview new_count=0, duplicate_count=20, conflict_count=0 and confirmation created_count=0, skipped_count=20.",
+      "boundary": "User supplied preview and confirmation screenshots; no separate post-confirm database count was obtained in this manual step."
+    },
+    "conflict_blocking": {
+      "status": "passed_user_verified",
+      "evidence": "User screenshots show new_count=0, duplicate_count=16, conflict_count=4; explicit time-conflict warning and disabled confirm-import button.",
+      "boundary": "UI blocking verified from user screenshots; no attempt to bypass the disabled button was made."
+    },
+    "sidebar_reopen": {
+      "status": "passed_direct_browser",
+      "url": "http://127.0.0.1:8556/",
+      "checks": [
+        "stToolbar display flex",
+        "expand sidebar button visible",
+        "clicked expand sidebar",
+        "sidebar width becomes 300px",
+        "navigation and credential-clear control present"
+      ],
+      "business_data_changed": false
+    },
+    "original_id_recovery": {
+      "status": "passed_direct_browser_combined_with_user_fault_screenshot",
+      "result": {
+        "created_count": 0,
+        "skipped_count": 20
+      },
+      "actions": [
+        "query original existing ID through authenticated web UI",
+        "no new preview or confirm submitted for recovery",
+        "restore user A and leave verified result visible"
+      ],
+      "scope": "controlled local fault environment"
+    },
+    "cross_user_read_isolation": {
+      "status": "passed_combined_direct_browser_and_user_report",
+      "checks_passed": [
+        "B identity shown",
+        "A identity/course/file/result not visible",
+        "old query input empty"
+      ],
+      "pending": [],
+      "reason": "Direct browser verified B sees no A identity/course/file/result; user later confirmed B separation and supplied the real file-upload preview screenshot."
+    },
+    "lookup_survives_input_clear": {
+      "status": "passed_apptest",
+      "readonly": true,
+      "scope_isolated": true
+    },
+    "scope": "Local controlled Word timetable acceptance: normal import, persistence, duplicates, conflicts, interrupted-confirm lookup recovery, user isolation. Not production readiness.",
+    "initial_browser_connection_history": {
+      "attempts": 3,
+      "reason": "CUA connection timed out after 30 seconds; no browser operations or screenshots completed",
+      "followup_attempt": {
+        "operation": "connect to existing local acceptance tab",
+        "result": "30-second connection timeout; no automated browser interaction completed"
+      }
+    },
+    "cross_user_upload_preview": {
+      "status": "passed_user_verified",
+      "user_report": "User explicitly confirmed both absence of A data and correct B upload preview.",
+      "preview": {
+        "unique_courses": 2,
+        "total_sessions": 20,
+        "new_count": 20,
+        "duplicate_count": 0,
+        "conflict_count": 0
+      },
+      "formal_write": "not confirmed; screenshot states preview has not written formal classes"
+    }
+  },
+  "publication": {
+    "initial_github_commit": "923b9cf039f7fe94b9f21b0013f55ad046778a4a",
+    "merged": false,
+    "deployed": false
+  },
+  "privacy": "No real uploaded timetable or credentials included in this evidence.",
+  "updated_date": "2026-12-02",
+  "identity_switch_apptest_http": {
+    "status": "passed",
+    "checks": [
+      "A imports 20 through AppTest plus real HTTP",
+      "clear credentials returns login with empty password field",
+      "B has no A preview/result/date/chat",
+      "B cannot query A draft (404)",
+      "B preview reports new20 duplicate0"
+    ],
+    "boundary": "Real HTTP and business parser; file selection supplied by Mock. Not a browser file-chooser test."
+  },
+  "manual_environment": {
+    "date": "2026-12-02",
+    "control_url": "http://127.0.0.1:8058/",
+    "web_url": "http://127.0.0.1:8556/",
+    "storage": "separate temporary SQLite, deleted on runner shutdown",
+    "health": "passed",
+    "normal_browser_uploads": "passed_user_verified",
+    "guide": "web/docs/C_TIMETABLE_MANUAL_20261202.md",
+    "no_real_credentials_in_evidence": true,
+    "credential_refresh": {
+      "status": "verified_real_http",
+      "policy": "fresh 4-hour credentials on every control-page read; expired tokens remain rejected",
+      "snapshot_restored": true,
+      "classes_before_after": [
+        3,
+        0
+      ],
+      "raw_tokens_in_evidence": false
+    }
+  },
+  "acceptance_summary": {
+    "status": "C_word_timetable_local_acceptance_complete",
+    "automated_passed": 483,
+    "subtests_passed": 7,
+    "team_remote_http_integration": "pending",
+    "merged": false,
+    "deployed": false
+  }
+}

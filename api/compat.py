@@ -17,16 +17,17 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from api import auth
-from services import classes, goals, notices, preview, queries, scheduler, tasks, workspace
+from services import classes, goals, notices, preview, queries, scheduler, tasks, timetable, workspace
 from services.notices import NoticeError
 from services.classes import ClassError
 from services.goals import GoalError
 from services.tasks import TaskError
+from services.timetable import TimetableError
 from services.preview import PreviewError
 
 router = APIRouter(prefix="/v1", tags=["C 兼容接口"])
@@ -61,6 +62,12 @@ _STATUS_BY_CODE = {
     "TASK_NOT_FOUND": 404,
     "TASK_ALREADY_DONE": 409,
     "TASK_IN_PLAN": 409,
+    "TIMETABLE_NOT_FOUND": 404,
+    "TIMETABLE_EXPIRED": 409,
+    "TIMETABLE_HAS_CONFLICTS": 409,
+    "TIMETABLE_CONFLICT_CHANGED": 409,
+    "TIMETABLE_TOO_LARGE": 413,
+    "PARSER_NOT_AVAILABLE": 503,
     "USER_NOT_BOUND": 404,
     "INVALID_AGENT_SECRET": 401,
     "AGENT_SECRET_NOT_CONFIGURED": 503,
@@ -88,6 +95,8 @@ def _error_response(exc: Exception) -> JSONResponse:
     if isinstance(exc, NoticeError):
         return _fail(_STATUS_BY_CODE.get(exc.code, 422), exc.code, exc.message)
     if isinstance(exc, TaskError):
+        return _fail(_STATUS_BY_CODE.get(exc.code, 422), exc.code, exc.message)
+    if isinstance(exc, TimetableError):
         return _fail(_STATUS_BY_CODE.get(exc.code, 422), exc.code, exc.message)
     if isinstance(exc, GoalError):
         return _fail(_STATUS_BY_CODE.get(exc.code, 422), exc.code, exc.message)
@@ -247,6 +256,52 @@ def save_goal_route(
     try:
         result = goals.save_goal(identity.user_id, payload.payload)
     except GoalError as exc:
+        return _error_response(exc)
+    return _ok(result)
+
+
+@router.post("/timetables/preview", summary="上传 Word 课表生成导入草稿")
+async def timetable_preview_route(
+    file: UploadFile = File(description="学校导出的 .doc/.docx 课表"),
+    first_week_monday: str = Form(description="第 1 周周一，YYYY-MM-DD"),
+    identity: auth.Identity = Depends(auth.require_identity),
+) -> dict:
+    """解析并生成草稿；不写正式课程。"""
+    data = await file.read(timetable.MAX_FILE_BYTES + 1)
+    if len(data) > timetable.MAX_FILE_BYTES:
+        return _fail(413, "TIMETABLE_TOO_LARGE", "课表文件不能超过 20MB")
+    try:
+        result = timetable.create_preview(
+            identity.user_id,
+            file.filename or "timetable",
+            data,
+            first_week_monday,
+        )
+    except TimetableError as exc:
+        return _error_response(exc)
+    return _ok(result)
+
+
+@router.post("/timetables/{preview_id}/confirm", summary="确认导入课表草稿")
+def timetable_confirm_route(
+    preview_id: str,
+    identity: auth.Identity = Depends(auth.require_identity),
+) -> dict:
+    try:
+        result = timetable.confirm_import(identity.user_id, preview_id)
+    except TimetableError as exc:
+        return _error_response(exc)
+    return _ok(result)
+
+
+@router.get("/timetables/{preview_id}", summary="课表导入草稿详情")
+def timetable_detail_route(
+    preview_id: str,
+    identity: auth.Identity = Depends(auth.require_identity),
+) -> dict:
+    try:
+        result = timetable.get_import(identity.user_id, preview_id)
+    except TimetableError as exc:
         return _error_response(exc)
     return _ok(result)
 

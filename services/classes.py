@@ -70,6 +70,40 @@ def _session_view(session: sqlite3.Row, course_name: str) -> dict:
     }
 
 
+def _find_conflict(
+    db: sqlite3.Connection,
+    user_id: str,
+    start: datetime,
+    end: datetime,
+) -> dict | None:
+    """同一用户同一天的课次冲突；用带时区的 datetime 比较，不比较字符串。"""
+    rows = db.execute(
+        """
+        SELECT s.start_time, s.end_time, c.name AS course_name
+        FROM class_sessions s
+        JOIN courses c ON c.id = s.course_id AND c.user_id = s.user_id
+        WHERE s.user_id = ? AND s.status <> 'cancelled' AND s.session_date = ?
+        """,
+        (user_id, start.date().isoformat()),
+    ).fetchall()
+
+    tz = clock.get_timezone()
+    for row in rows:
+        existing_start = datetime.fromisoformat(
+            f"{start.date().isoformat()}T{row['start_time']}:00"
+        ).replace(tzinfo=tz)
+        existing_end = datetime.fromisoformat(
+            f"{start.date().isoformat()}T{row['end_time']}:00"
+        ).replace(tzinfo=tz)
+        if existing_start < end and start < existing_end:
+            return {
+                "course_name": row["course_name"],
+                "start_time": row["start_time"],
+                "end_time": row["end_time"],
+            }
+    return None
+
+
 def _insert_session(
     db: sqlite3.Connection,
     *,
@@ -145,25 +179,17 @@ def add_class(
         except Exception as exc:
             raise ClassError("USER_NOT_FOUND", f"用户 {user_id!r} 不存在") from exc
 
-        conflict = db.execute(
-            """
-            SELECT s.start_time, s.end_time, c.name AS course_name
-            FROM class_sessions s
-            JOIN courses c ON c.id = s.course_id AND c.user_id = s.user_id
-            WHERE s.user_id = ? AND s.status <> 'cancelled' AND s.session_date = ?
-              AND s.start_time < ? AND ? < s.end_time
-            LIMIT 1
-            """,
-            (user_id, session_date, end_hm, start_hm),
-        ).fetchone()
-        if conflict is not None:
-            raise ClassError(
-                "CLASS_TIME_CONFLICT",
-                f"与已有课程「{conflict['course_name']}」"
-                f"（{conflict['start_time']}–{conflict['end_time']}）时间冲突",
-            )
-
         with db:
+            # 冲突检查与写入必须在同一写事务里，避免并发请求同时通过检查
+            db.execute("BEGIN IMMEDIATE")
+            conflict = _find_conflict(db, user_id, start, end)
+            if conflict is not None:
+                raise ClassError(
+                    "CLASS_TIME_CONFLICT",
+                    f"与已有课程「{conflict['course_name']}」"
+                    f"（{conflict['start_time']}–{conflict['end_time']}）时间冲突",
+                )
+
             course = db.execute(
                 "SELECT id FROM courses WHERE user_id = ? AND name = ? LIMIT 1",
                 (user_id, course_name),

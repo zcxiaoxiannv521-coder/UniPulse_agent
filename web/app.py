@@ -17,11 +17,16 @@ from web.client import (ClientError, TZ, initial_workspace, make_client,
                         parse_time, week_bounds, workspace_now)
 from web.view_model import agenda_for_day, plan_is_current
 from web.i18n import status_label, system_text, change_value
+from web.timetable import bind_session
+from web.timetable_ui import render_import
+from web.client import clear_access
 
 st.set_page_config(page_title="中大校园工作台", page_icon="🎓", layout="wide", initial_sidebar_state="expanded")
 st.html("<script>" + (Path(__file__).parent / "assets" / "zh-CN.js").read_text(encoding="utf-8") + "</script>", unsafe_allow_javascript=True)
 st.markdown("""<style>
-[data-testid="stToolbar"]{display:none!important}
+/* 当前 Streamlit 把侧栏展开按钮放在顶部工具栏，不能隐藏整栏。 */
+[data-testid="stExpandSidebarButton"]{display:inline-flex;gap:.35rem;width:auto}
+[data-testid="stExpandSidebarButton"]::after{content:"展开导航";font-size:.95rem;color:#164b35}
 .block-container{max-width:1480px;padding-top:1.8rem;padding-bottom:2.5rem}
 [data-testid="stSidebar"]{background:#edf3ef;border-right:1px solid #d9e5dd}
 h1,h2,h3{color:#164b35}h1{font-size:2rem!important}
@@ -79,6 +84,7 @@ if api_mode and not st.session_state.get("api_token") and not (os.getenv("UNIPUL
     st.stop()
 try:
     client = make_client(st.session_state)
+    bind_session(st.session_state, client)
     workspace = client.snapshot()
 except ClientError as exc:
     st.error(system_text(exc))
@@ -90,9 +96,7 @@ except ClientError as exc:
         if st.button("重新连接"):
             st.rerun()
         if st.button("清除本次会话凭据"):
-            st.session_state.pop("api_token", None)
-            st.session_state.pop("last_pending", None)
-            st.session_state.pop("expired_notice_version", None)
+            clear_access(st.session_state)
             st.rerun()
     st.stop()
 
@@ -123,6 +127,8 @@ with st.sidebar:
     st.divider()
     st.write(workspace["profile"]["display_name"])
     st.caption("演示模式 · 智能助手未连接" if client.is_demo else "共享后端模式")
+    if not client.is_demo and os.getenv("UNIPULSE_LOCAL_TEST") != "1":
+        st.button("清除本次会话凭据", key="clear_access", on_click=clear_access, args=(st.session_state,))
     if client.is_demo:
         st.caption("示例时间："+human(workspace["demo_now"]))
         with st.expander("演示数据与恢复"):
@@ -212,8 +218,8 @@ def render_agenda(day):
         st.markdown(f'<div class="agenda-card{css}"><div class="meta">{parse_time(r["start_at"]).astimezone(TZ):%H:%M}{end} · {escape(r["kind"])}</div><strong>{escape(r["title"])}</strong><p>{escape(system_text(r["detail"]))} · {escape(r["status"])}</p></div>', unsafe_allow_html=True)
 
 
-def week_table():
-    monday, _ = week_bounds(today)
+def week_table(anchor=None):
+    monday, _ = week_bounds(anchor or today)
     days = [monday+timedelta(days=i) for i in range(7)]
     st.caption(f"{days[0]:%m 月 %d 日} 至 {days[-1]:%m 月 %d 日} · 具体日期课程")
     heads = '<th>时间</th>'+''.join(f'<th class="{"today" if d==today else ""}">{WEEKDAYS[d.weekday()]}<br>{d:%m.%d}</th>' for d in days)
@@ -261,6 +267,10 @@ def preview_card(action):
 def task_card(task):
     with st.container(border=True):
         st.write(("✓ " if task["status"]=="done" else "□ ")+task["title"])
+        if task.get("detail"):
+            st.write("备注：" + task["detail"])
+        if task.get("due_at"):
+            st.caption(f"截止：{parse_time(task['due_at']).astimezone(TZ):%Y-%m-%d %H:%M}")
         st.caption(f"{status_label(task['status'])} · {'必做' if task.get('required',True) else '选做'} · {'当前范围内' if task.get('included',True) else '已移出范围'}")
         st.write(f"剩余估时 {task['remaining_minutes']} 分钟 · 累计学习 {task['actual_minutes']} 分钟")
         if task.get("feedback"):
@@ -384,7 +394,11 @@ if page == "首页":
 elif page == "课表":
     st.title("我的课表")
     st.caption("具体日期课表与当天安排，课程不会自动扩散为每周重复。")
-    week_table()
+    render_import(client)
+    st.divider()
+    st.subheader("按周查看课表")
+    view_week = st.date_input("查看所在周", today, key="tt_view_week")
+    week_table(view_week)
     left,right = st.columns([1.4,1])
     with left:
         st.subheader("当天安排")

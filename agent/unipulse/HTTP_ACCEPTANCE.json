@@ -1,0 +1,137 @@
+{
+  "time": "2026-12-01T17:22:20+08:00",
+  "base_commit": "080ec5d",
+  "scope": "A-only official B HTTP integration",
+  "automated_tests": {
+    "run": 24,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": true
+  },
+  "actual_http": {
+    "transport": "TCP loopback via uvicorn, not Mock/TestClient",
+    "backend": "unmodified official B FastAPI",
+    "database": "temporary SQLite; no personal data",
+    "checks": [
+      {
+        "method": "POST",
+        "path": "/v1/agent/identity",
+        "status": 404
+      },
+      {
+        "method": "POST",
+        "path": "/v1/agent/identity",
+        "status": 401
+      },
+      {
+        "method": "POST",
+        "path": "/v1/agent/identity",
+        "status": 200
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/tasks/tk_demo_ch3",
+        "status": 409
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      },
+      {
+        "method": "POST",
+        "path": "/v1/agent/identity",
+        "status": 200
+      },
+      {
+        "method": "POST",
+        "path": "/v1/tasks",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      },
+      {
+        "method": "POST",
+        "path": "/v1/agent/identity",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/tasks/tk_504234f0844d",
+        "status": 404
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      },
+      {
+        "method": "POST",
+        "path": "/v1/tasks/tk_504234f0844d/progress",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      },
+      {
+        "method": "POST",
+        "path": "/v1/tasks/tk_504234f0844d/time",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      },
+      {
+        "method": "POST",
+        "path": "/v1/tasks/tk_504234f0844d/progress",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/tasks/tk_504234f0844d",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace",
+        "status": 200
+      }
+    ]
+  },
+  "real_wecom_verified": false,
+  "cloud_deployed": false,
+  "backend_frontend_baseline_tests": {
+    "passed": 403,
+    "subtests_passed": 7,
+    "duration_seconds": 114.7,
+    "modified_backend_frontend_files": false
+  }
+}
