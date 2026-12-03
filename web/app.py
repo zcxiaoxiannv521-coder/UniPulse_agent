@@ -20,6 +20,7 @@ from web.i18n import status_label, system_text, change_value
 from web.timetable import bind_session
 from web.timetable_ui import render_import
 from web.client import clear_access, accept_access_link
+from web.school_schedule import WEB_VERSION, week_grid
 
 st.set_page_config(page_title="中大校园工作台", page_icon="🎓", layout="wide", initial_sidebar_state="expanded")
 st.html("<script>" + (Path(__file__).parent / "assets" / "zh-CN.js").read_text(encoding="utf-8") + "</script>", unsafe_allow_javascript=True)
@@ -36,6 +37,7 @@ h1,h2,h3{color:#164b35}h1{font-size:2rem!important}
 .summary-card{border:1px solid #d9e5dd;border-radius:9px;background:white;padding:1rem 1.2rem;min-height:123px;margin-bottom:1rem;overflow-wrap:anywhere}.summary-card .label{font-size:14px;color:#526d5f;margin-bottom:.5rem}.summary-card strong{font-size:18px;color:#164b35}.summary-card p{font-size:14px;margin:.45rem 0 0;color:#526d5f}
 .agenda-card{border:1px solid #d9e5dd;border-left:4px solid #006b48;border-radius:7px;background:white;padding:.85rem 1rem;margin:.6rem 0;overflow-wrap:anywhere}.agenda-card.review{border-left-color:#a96a16;background:#fff9ec}.agenda-card strong{font-size:16px}.agenda-card p{margin:.4rem 0 0;font-size:14px}.meta{font-size:14px;color:#526d5f}
 .week-wrap{overflow-x:auto;border:1px solid #d9e5dd;border-radius:9px;background:white;margin-bottom:1rem}.week{width:100%;min-width:700px;border-collapse:collapse;table-layout:fixed}.week th{background:#e7f1e9;color:#315c47;padding:13px 7px;font-size:14px;font-weight:600}.week td{border-top:1px solid #e4ece6;border-right:1px solid #edf2ee;padding:7px;vertical-align:top;height:84px;font-size:14px}.week th:first-child,.week td:first-child{width:70px}.week .today{background:#d6e8dc}.week .course{background:#e7f1e9;border-radius:5px;padding:8px;margin-bottom:5px;color:#164b35;overflow-wrap:anywhere}.week small{display:block;font-size:13px;color:#526d5f;margin-top:4px}.week .empty{color:#8b9d92}.week .slot{background:#f8faf8;color:#526d5f;font-size:13px}
+.week th:first-child{width:92px}.week td:first-child{width:auto}.week tbody th{border-top:1px solid #e4ece6;border-right:1px solid #e4ece6;text-align:center}.week tbody td{height:65px}.week .period-break>th,.week .period-break>td{border-top:3px solid #cfdfd4}.week .course{min-height:48px}.week thead th{position:sticky;top:0;z-index:1}
 [data-testid="stMetric"]{background:white;border:1px solid #d9e5dd;border-radius:9px;padding:1rem 1.2rem}
 @media(max-width:1100px){[data-testid="stHorizontalBlock"]:not(:has([data-testid="stMetric"])) {flex-wrap:wrap}[data-testid="stHorizontalBlock"]:not(:has([data-testid="stMetric"])) > [data-testid="stColumn"]{flex:1 1 100%!important;width:100%!important;min-width:0!important}}
 @media(max-width:900px){.block-container{padding:1rem}.school-name{font-size:1.5rem}}
@@ -71,6 +73,7 @@ def change_page(name):
 
 
 st.markdown('<div class="school-head"><div><div class="school-name">中山大学 · 校园智能助手</div><div class="school-en">个人校园事务工作台</div></div><div class="motto">博学 · 审问 · 慎思 · 明辨 · 笃行</div></div>', unsafe_allow_html=True)
+st.sidebar.caption("网页版本：" + WEB_VERSION)
 api_mode = bool(os.getenv("UNIPULSE_API_BASE", "").strip())
 if api_mode:
     try:
@@ -228,22 +231,8 @@ def week_table(anchor=None):
     monday, _ = week_bounds(anchor or today)
     days = [monday+timedelta(days=i) for i in range(7)]
     st.caption(f"{days[0]:%m 月 %d 日} 至 {days[-1]:%m 月 %d 日} · 具体日期课程")
-    heads = '<th>时间</th>'+''.join(f'<th class="{"today" if d==today else ""}">{WEEKDAYS[d.weekday()]}<br>{d:%m.%d}</th>' for d in days)
-    rows = ""
-    slots = [("上午",8,10),("上午",10,12),("下午",12,16),("下午",16,19),("晚间",19,24),("其他",0,8)]
-    for label, start_hour, end_hour in slots:
-        matches = [c for c in workspace["classes"] if parse_time(c["start_at"]).astimezone(TZ).date() in days and start_hour <= parse_time(c["start_at"]).astimezone(TZ).hour < end_hour]
-        if label == "其他" and not matches:
-            continue
-        row = f'<td class="slot">{label}<br>{start_hour:02d}—{end_hour:02d}时</td>'
-        for d in days:
-            courses = sorted([c for c in matches if parse_time(c["start_at"]).astimezone(TZ).date()==d], key=lambda c:parse_time(c["start_at"]))
-            content = ""
-            for c in courses:
-                content += f'<div class="course">{escape(c["course"])}<small>{parse_time(c["start_at"]).astimezone(TZ):%H:%M}—{parse_time(c["end_at"]).astimezone(TZ):%H:%M}<br>{escape(c["location"])}</small></div>'
-            row += '<td>'+ (content or '<span class="empty">—</span>')+'</td>'
-        rows += '<tr>'+row+'</tr>'
-    st.markdown('<div class="week-wrap"><table class="week"><thead><tr>'+heads+'</tr></thead><tbody>'+rows+'</tbody></table></div>', unsafe_allow_html=True)
+    st.markdown(week_grid(workspace["classes"], monday, today), unsafe_allow_html=True)
+    st.caption("按学校11节课时间展示；连堂课跨节显示，卡片保留实际起止时间。午休、课间等不计为一节课。")
     st.caption("空白仅表示尚无录入课程，不代表可以安排学习；学习时间块在“计划”查看。")
 
 
