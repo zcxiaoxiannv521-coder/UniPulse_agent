@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from api import auth
-from services import classes, goals, notices, preview, queries, scheduler, tasks, timetable, workspace
+from services import auth_sessions, classes, goals, notices, preview, queries, scheduler, tasks, timetable, workspace
 from services.notices import NoticeError
 from services.classes import ClassError
 from services.goals import GoalError
@@ -258,6 +258,43 @@ def save_goal_route(
     except GoalError as exc:
         return _error_response(exc)
     return _ok(result)
+
+
+class DashboardExchangeRequest(BaseModel):
+    code: str = Field(description="一次性看板登录码")
+
+
+@router.post("/dashboard/links", summary="生成一次性看板登录码")
+def dashboard_link_route(
+    identity: auth.Identity = Depends(auth.require_identity),
+) -> dict:
+    """只能由普通用户 Token 调用；Session 不能生成新的登录码。"""
+    if identity.scope != "user":
+        return _fail(403, "FORBIDDEN", "看板会话不能生成新的登录链接")
+    try:
+        result = auth_sessions.create_login_code(identity.user_id)
+    except auth_sessions.AuthSessionError as exc:
+        return _fail(400, exc.code, exc.message)
+    return _ok(result)
+
+
+@router.post("/auth/exchange", summary="兑换一次性看板登录码")
+def dashboard_exchange_route(payload: DashboardExchangeRequest) -> dict:
+    try:
+        result = auth_sessions.exchange_login_code(payload.code)
+    except auth_sessions.AuthSessionError:
+        return _fail(401, "INVALID_LOGIN_CODE", "登录链接无效或已过期，请回企微重新获取。")
+    return _ok(result)
+
+
+@router.post("/auth/logout", summary="撤销当前看板会话")
+def dashboard_logout_route(
+    authorization: str | None = Header(default=None),
+    identity: auth.Identity = Depends(auth.require_dashboard_session),
+) -> dict:
+    raw = (authorization or "").partition(" ")[2].strip()
+    auth_sessions.revoke_dashboard_session(raw)
+    return _ok({"message": "已退出登录，本次会话已撤销。"})
 
 
 @router.post("/timetables/preview", summary="上传 Word 课表生成导入草稿")

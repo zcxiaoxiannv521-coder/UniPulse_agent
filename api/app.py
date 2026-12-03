@@ -28,7 +28,7 @@ from services import clock, preview, queries
 
 API_VERSION = "0.3.0"
 
-_TOKEN_IN_QUERY = re.compile(r"(token=)[^&\s\"']+")
+_TOKEN_IN_QUERY = re.compile(r"((?:token|code)=)[^&\s\"']+")
 
 
 class RedactTokenFilter(logging.Filter):
@@ -110,6 +110,10 @@ def _compat_error(status_code: int, code: str, message: str) -> JSONResponse:
 
 @app.exception_handler(auth.AuthError)
 async def _handle_auth_error(request: Request, exc: auth.AuthError) -> JSONResponse:
+    if isinstance(exc, auth.AuthzError):
+        if _is_compat_path(request):
+            return _compat_error(403, exc.code, exc.message)
+        return _error(403, exc.code, exc.message, {"reason": exc.reason})
     if _is_compat_path(request):
         return _compat_error(401, exc.code, exc.message)
     return _error(401, exc.code, exc.message, {"reason": exc.reason})

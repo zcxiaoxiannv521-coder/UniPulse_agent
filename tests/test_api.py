@@ -96,20 +96,19 @@ def test_dashboard_with_valid_token(client):
     assert len(body["days"]) == 7
 
 
-def test_token_in_query_string(client):
-    """看板链接形式：?token=...（C 的页面用这种）。"""
+def test_token_in_query_string_rejected_by_default(client):
+    """URL Token 默认关闭（生产必须）；旧看板链接应 401。"""
     token = auth.create_token(seed_module.DEMO_USER_ID)
     resp = client.get("/api/v1/dashboard", params={"token": token})
-
-    assert resp.status_code == 200
-    assert resp.json()["user"]["id"] == seed_module.DEMO_USER_ID
+    assert resp.status_code == 401
 
 
 def test_cannot_read_other_user_by_changing_params(client):
     """带上自己的 Token，再往 URL 里塞别人的 user_id 也没用。"""
     resp = client.get(
         "/api/v1/tasks",
-        params={"user_id": "us_demo_b", "token": auth.create_token(seed_module.DEMO_USER_ID)},
+        params={"user_id": "us_demo_b"},
+        headers=_bearer(seed_module.DEMO_USER_ID),
     )
 
     assert resp.status_code == 200

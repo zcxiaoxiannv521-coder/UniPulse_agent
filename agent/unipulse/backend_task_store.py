@@ -54,8 +54,18 @@ class BackendTaskStore(TaskStore):
                 parsed.username or parsed.password or parsed.query or parsed.fragment or
                 (parsed.scheme == 'http' and parsed.hostname not in {'localhost', '127.0.0.1', '::1'})):
             raise TaskValidationError('网页入口尚未正确配置，请检查 UNIPULSE_DASHBOARD_BASE_URL。')
-        identity = self.client.identity(self._scope(scope))
-        return base.rstrip('/') + '/?' + urlencode({'token': identity.token})
+        try:
+            created = self.client.request(self._scope(scope), 'POST', '/dashboard/links', {})
+        except BackendError as exc:
+            if exc.status == 401:
+                raise TaskValidationError('用户身份凭证无效，请重新发送消息建立身份认证。') from None
+            if exc.status == 403:
+                raise TaskValidationError('当前身份无权生成看板链接，请确认账号是否已绑定。') from None
+            raise TaskValidationError('暂时无法生成看板链接，请稍后重试。') from None
+        code = created.get('code') if isinstance(created, dict) else None
+        if not isinstance(code, str) or not code.startswith('lc_'):
+            raise TaskValidationError('B 后端没有返回有效的一次性登录码，本次未生成链接。')
+        return base.rstrip('/') + '/?' + urlencode({'code': code})
 
     def _invalidate(self):
         turn=self._turn.get()

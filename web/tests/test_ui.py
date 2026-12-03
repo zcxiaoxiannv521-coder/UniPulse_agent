@@ -238,43 +238,49 @@ class PageTests(unittest.TestCase):
         self.app.run()
         self.assertEqual(self.app.session_state['demo_workspace']['profile']['display_name'],'林同学')
 
-    def test_api_mode_requires_session_credential_before_read(self):
-        with patch.dict(os.environ,{'UNIPULSE_API_BASE':'http://127.0.0.1:8000'}),patch('web.client.ApiClient.snapshot') as read:
+    def test_api_mode_requires_link_before_read(self):
+        with patch.dict(os.environ,{'UNIPULSE_API_BASE':'http://127.0.0.1:8000','UNIPULSE_LOCAL_TEST':''}),patch('web.client.ApiClient.snapshot') as read:
             app = AppTest.from_file(str(APP),default_timeout=45).run()
             self.assertFalse(app.exception)
             read.assert_not_called()
-            self.assertEqual(app.text_input[0].label,'本次会话的测试访问凭据')
+            self.assertIn('从企微重新获取', '\n'.join(x.value for x in app.info))
+            self.assertFalse(app.text_input)
 
-    def test_agent_link_logs_in_clears_old_private_state_and_removes_query_token(self):
+    def test_agent_link_exchanges_code_and_removes_query(self):
         state = initial_workspace()
         state['generated_at'] = '2026-11-30T09:00:00+08:00'
         seen = []
         def snapshot(client):
             seen.append(client.token)
             return state
-        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8550'}), patch('web.client.ApiClient.snapshot', snapshot):
+        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8550'}), \
+             patch('web.client.ApiClient.snapshot', snapshot), \
+             patch('web.client.exchange_login_code', return_value='new-session-token') as exchange:
             app = AppTest.from_file(str(APP), default_timeout=45)
             app.session_state['api_token'] = 'old-user'
             app.session_state['chat_history'] = [{'private':'old-user-data'}]
             app.session_state['tt_preview'] = {'id':'old-preview'}
-            app.query_params['token'] = 'new-user-token'
+            app.query_params['code'] = 'lc_test'
             app.run()
             self.assertFalse(app.exception)
-            self.assertEqual(app.session_state['api_token'], 'new-user-token')
-            self.assertEqual(seen, ['new-user-token'])
-            self.assertNotIn('token', app.query_params)
+            exchange.assert_called_once_with('http://127.0.0.1:8550', 'lc_test')
+            self.assertEqual(app.session_state['api_token'], 'new-session-token')
+            self.assertEqual(seen, ['new-session-token'])
+            self.assertNotIn('code', app.query_params)
             self.assertNotIn('chat_history', app.session_state)
             self.assertNotIn('tt_preview', app.session_state)
 
     def test_expired_agent_link_does_not_fall_back_to_demo(self):
         from web.client import ClientError
-        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8550'}), patch('web.client.ApiClient.snapshot', side_effect=ClientError('凭据已过期')):
+        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8550'}), \
+             patch('web.client.ApiClient.snapshot', side_effect=ClientError('凭据已过期')), \
+             patch('web.client.exchange_login_code', side_effect=ClientError('登录链接无效')):
             app = AppTest.from_file(str(APP), default_timeout=45)
-            app.query_params['token'] = 'expired-link-token'
+            app.query_params['code'] = 'lc_expired'
             app.run()
             self.assertFalse(app.exception)
             self.assertTrue(app.error)
-            self.assertNotIn('token', app.query_params)
+            self.assertNotIn('code', app.query_params)
             self.assertNotIn('林同学', '\n'.join(x.value for x in app.markdown))
 
     def test_api_denial_does_not_show_demo_data(self):
@@ -304,23 +310,24 @@ class PageTests(unittest.TestCase):
             self.assertEqual(state, before)
             self.assertEqual(app.metric[1].value, '230 分钟')
 
-    def test_expired_credential_can_be_cleared_and_replaced(self):
+    def test_expired_session_is_cleared_and_new_code_can_login(self):
         from web.client import ClientError
         state = initial_workspace()
         state['generated_at'] = '2026-11-30T09:00:00+08:00'
-        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8000'}), patch('web.client.ApiClient.snapshot', side_effect=[ClientError('凭据已过期', code='UNAUTHORIZED'), ClientError('凭据已过期', code='UNAUTHORIZED'), state]) as read:
+        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8000'}), \
+             patch('web.client.ApiClient.snapshot', side_effect=[ClientError('会话过期', status=401), state]), \
+             patch('web.client.exchange_login_code', return_value='fresh-session-token'):
             app = AppTest.from_file(str(APP), default_timeout=45)
             app.session_state['api_token'] = 'expired-test-token'
             app.run()
-            next(b for b in app.button if b.label=='清除本次会话凭据').click().run()
-            self.assertEqual(read.call_count, 2)
-            app.text_input[0].set_value('fresh-test-token')
-            next(b for b in app.button if b.label=='读取我的工作台').click().run()
             self.assertFalse(app.exception)
-            self.assertFalse(app.error)
-            self.assertEqual(app.session_state['api_token'], 'fresh-test-token')
-            self.assertEqual(app.metric[1].value, '230 分钟')
-
+            self.assertNotIn('api_token', app.session_state)
+            self.assertTrue(app.error)
+            app.query_params['code'] = 'lc_new'
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.session_state['api_token'], 'fresh-session-token')
+            self.assertNotIn('code', app.query_params)
     def test_expiry_is_explained_when_backend_filters_out_old_preview(self):
         from web.client import DemoClient
         before = initial_workspace()

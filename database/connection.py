@@ -13,23 +13,48 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
 # 项目根目录 = 本文件所在目录(database) 的上一级
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
-DB_PATH = DATA_DIR / "unipulse.db"
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
+ENV_DB_PATH = "UNIPULSE_DB_PATH"
+ENV_DATA_DIR = "UNIPULSE_DATA_DIR"
 
-def get_connection(db_path: str | Path = DB_PATH) -> sqlite3.Connection:
+
+def resolve_db_path() -> Path:
+    """解析数据库文件路径（部署时可用环境变量指向持久化磁盘）。
+
+    优先级：
+      1. UNIPULSE_DB_PATH（完整文件路径）
+      2. UNIPULSE_DATA_DIR/unipulse.db
+      3. 项目内 data/unipulse.db（本地默认）
+    """
+    explicit = (os.environ.get(ENV_DB_PATH) or "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    data_dir = (os.environ.get(ENV_DATA_DIR) or "").strip()
+    if data_dir:
+        return (Path(data_dir).expanduser().resolve() / "unipulse.db")
+    return (DATA_DIR / "unipulse.db").resolve()
+
+
+DB_PATH = resolve_db_path()
+
+
+def get_connection(db_path: str | Path | None = None) -> sqlite3.Connection:
+    """返回 SQLite 连接；不传路径时使用 resolve_db_path()。"""
     """返回一个 SQLite 连接。
 
     - row_factory = sqlite3.Row：查询结果可以像字典一样用 row["name"] 取值
     - 打开外键约束，保证 plan_items 不会挂在不存在的 plan 上
     """
-    db_path = Path(db_path)
+    db_path = Path(db_path) if db_path is not None else resolve_db_path()
+    db_path = db_path.expanduser().resolve()
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
@@ -132,9 +157,10 @@ def _migrate_tasks_deleted_at(conn: sqlite3.Connection) -> bool:
     return True
 
 
-def init_db(db_path: str | Path = DB_PATH) -> Path:
+def init_db(db_path: str | Path | None = None) -> Path:
     """执行 schema.sql，建好所有表（已存在则跳过），并迁移旧结构。"""
-    conn = get_connection(db_path)
+    target = Path(db_path) if db_path is not None else resolve_db_path()
+    conn = get_connection(target)
     try:
         with conn:
             conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -143,7 +169,7 @@ def init_db(db_path: str | Path = DB_PATH) -> Path:
         _migrate_tasks_deleted_at(conn)
     finally:
         conn.close()
-    return Path(db_path)
+    return target.expanduser().resolve()
 
 
 if __name__ == "__main__":

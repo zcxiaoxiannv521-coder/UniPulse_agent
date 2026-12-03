@@ -19,6 +19,7 @@ from web.view_model import agenda_for_day, plan_is_current
 from web.i18n import status_label, system_text, change_value
 from web.timetable import bind_session
 from web.timetable_ui import render_import
+from web.settings import get_api_base, local_test_token
 from web.client import clear_access, accept_access_link
 from web.school_schedule import WEB_VERSION, week_grid
 
@@ -36,7 +37,7 @@ h1,h2,h3{color:#164b35}h1{font-size:2rem!important}
 .hero{background:#006b48;color:white;padding:1.4rem 1.6rem;border-radius:10px;margin:.5rem 0 1.3rem}.hero strong{font-size:1.65rem;font-weight:600}.hero p{margin:.5rem 0 0;color:#e4f1e9}
 .summary-card{border:1px solid #d9e5dd;border-radius:9px;background:white;padding:1rem 1.2rem;min-height:123px;margin-bottom:1rem;overflow-wrap:anywhere}.summary-card .label{font-size:14px;color:#526d5f;margin-bottom:.5rem}.summary-card strong{font-size:18px;color:#164b35}.summary-card p{font-size:14px;margin:.45rem 0 0;color:#526d5f}
 .agenda-card{border:1px solid #d9e5dd;border-left:4px solid #006b48;border-radius:7px;background:white;padding:.85rem 1rem;margin:.6rem 0;overflow-wrap:anywhere}.agenda-card.review{border-left-color:#a96a16;background:#fff9ec}.agenda-card strong{font-size:16px}.agenda-card p{margin:.4rem 0 0;font-size:14px}.meta{font-size:14px;color:#526d5f}
-.week-wrap{overflow-x:auto;border:1px solid #d9e5dd;border-radius:9px;background:white;margin-bottom:1rem}.week{width:100%;min-width:700px;border-collapse:collapse;table-layout:fixed}.week th{background:#e7f1e9;color:#315c47;padding:13px 7px;font-size:14px;font-weight:600}.week td{border-top:1px solid #e4ece6;border-right:1px solid #edf2ee;padding:7px;vertical-align:top;height:84px;font-size:14px}.week th:first-child,.week td:first-child{width:70px}.week .today{background:#d6e8dc}.week .course{background:#e7f1e9;border-radius:5px;padding:8px;margin-bottom:5px;color:#164b35;overflow-wrap:anywhere}.week small{display:block;font-size:13px;color:#526d5f;margin-top:4px}.week .empty{color:#8b9d92}.week .slot{background:#f8faf8;color:#526d5f;font-size:13px}
+.week-wrap{overflow-x:auto;border:1px solid #d9e5dd;border-radius:9px;background:white;margin-bottom:1rem}.week{width:100%;min-width:700px;border-collapse:collapse;table-layout:fixed}.week th{background:#e7f1e9;color:#315c47;padding:13px 7px;font-size:14px;font-weight:600}.week td{border-top:1px solid #e4ece6;border-right:1px solid #edf2ee;padding:7px;vertical-align:top;height:84px;font-size:14px}.week th:first-child,.week td:first-child{width:70px}.week .today{background:#d6e8dc}.week .course{background:#e7f1e9;border-radius:5px;padding:8px;margin-bottom:5px;color:#164b35;overflow-wrap:anywhere;height:100%;box-sizing:border-box}.week small{display:block;font-size:13px;color:#526d5f;margin-top:4px}.week .empty{color:#8b9d92}.week .slot{background:#f8faf8;color:#526d5f;font-size:13px}
 .week th:first-child{width:92px}.week td:first-child{width:auto}.week tbody th{border-top:1px solid #e4ece6;border-right:1px solid #e4ece6;text-align:center}.week tbody td{height:65px}.week .period-break>th,.week .period-break>td{border-top:3px solid #cfdfd4}.week .course{min-height:48px}.week thead th{position:sticky;top:0;z-index:1}
 [data-testid="stMetric"]{background:white;border:1px solid #d9e5dd;border-radius:9px;padding:1rem 1.2rem}
 @media(max-width:1100px){[data-testid="stHorizontalBlock"]:not(:has([data-testid="stMetric"])) {flex-wrap:wrap}[data-testid="stHorizontalBlock"]:not(:has([data-testid="stMetric"])) > [data-testid="stColumn"]{flex:1 1 100%!important;width:100%!important;min-width:0!important}}
@@ -72,30 +73,58 @@ def change_page(name):
     st.session_state["page"] = name
 
 
+def logout_session(session, client):
+    """先请求 B 撤销会话；无论成功与否都清除本地状态。"""
+    warning = None
+    if hasattr(client, "logout"):
+        try:
+            client.logout()
+        except ClientError as exc:
+            warning = "服务端撤销状态未能确认：" + str(exc)
+    clear_access(session)
+    if warning:
+        session["flash_error"] = warning
+    else:
+        session["flash"] = "已退出登录，请从企微重新获取个人看板链接。"
+
+
 st.markdown('<div class="school-head"><div><div class="school-name">中山大学 · 校园智能助手</div><div class="school-en">个人校园事务工作台</div></div><div class="motto">博学 · 审问 · 慎思 · 明辨 · 笃行</div></div>', unsafe_allow_html=True)
 st.sidebar.caption("网页版本：" + WEB_VERSION)
-api_mode = bool(os.getenv("UNIPULSE_API_BASE", "").strip())
+api_mode = bool(get_api_base())
 if api_mode:
     try:
-        accept_access_link(st.session_state, st.query_params)
+        accept_access_link(st.session_state, st.query_params, get_api_base())
     except ClientError as exc:
         st.error(str(exc))
         st.stop()
-if api_mode and not st.session_state.get("api_token") and not (os.getenv("UNIPULSE_LOCAL_TEST") == "1" and os.getenv("UNIPULSE_API_TOKEN")):
-    st.info("后端联调模式：请提供本次会话的测试访问凭据。")
-    with st.form("access_form"):
-        credential = st.text_input("本次会话的测试访问凭据", type="password")
-        if st.form_submit_button("读取我的工作台"):
-            if credential.strip():
-                st.session_state["api_token"] = credential.strip()
-                st.rerun()
-            st.error("请填写访问凭据。")
+if api_mode and not st.session_state.get("api_token") and not local_test_token():
+    flash_error = st.session_state.pop("flash_error", None)
+    if flash_error:
+        st.error(flash_error)
+    st.info("请从企微重新获取个人看板链接。普通浏览器刷新后可能需要重新登录。")
+    if os.getenv("UNIPULSE_LOCAL_TEST") == "1":
+        with st.form("access_form"):
+            credential = st.text_input("本地测试凭据", type="password")
+            if st.form_submit_button("读取我的工作台"):
+                if credential.strip():
+                    st.session_state["api_token"] = credential.strip()
+                    st.rerun()
+                st.error("请填写访问凭据。")
     st.stop()
 try:
     client = make_client(st.session_state)
     bind_session(st.session_state, client)
     workspace = client.snapshot()
 except ClientError as exc:
+    if api_mode and exc.status == 401:
+        clear_access(st.session_state)
+        st.error("登录状态已失效，请从企微重新获取个人看板链接。")
+        st.caption("本次会话未使用其他身份继续请求。")
+        st.stop()
+    if api_mode and exc.status == 403:
+        st.error("当前看板会话没有访问该功能的权限。")
+        st.caption("权限不足与登录失效是两件事，未清除本次会话。")
+        st.stop()
     st.error(system_text(exc))
     if not api_mode:
         if st.button("恢复第4版示例"):
@@ -137,7 +166,7 @@ with st.sidebar:
     st.write(workspace["profile"]["display_name"])
     st.caption("演示模式 · 智能助手未连接" if client.is_demo else "共享后端模式")
     if not client.is_demo and os.getenv("UNIPULSE_LOCAL_TEST") != "1":
-        st.button("清除本次会话凭据", key="clear_access", on_click=clear_access, args=(st.session_state,))
+        st.button("退出登录", key="clear_access", on_click=logout_session, args=(st.session_state, client))
     if client.is_demo:
         st.caption("示例时间："+human(workspace["demo_now"]))
         with st.expander("演示数据与恢复"):

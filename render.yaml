@@ -1,0 +1,26 @@
+# Render 部署骨架；不含任何真实密钥。
+# 注意：Persistent Disk 需要付费实例，免费 Web Service 的磁盘是临时的。
+services:
+  - type: web
+    name: unipulse-api
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn api.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: UNIPULSE_AUTH_MODE
+        value: production
+      - key: UNIPULSE_TIME_MODE
+        value: real
+      - key: UNIPULSE_TIMEZONE
+        value: Asia/Shanghai
+      - key: UNIPULSE_DB_PATH
+        value: /var/data/unipulse.db
+      - key: UNIPULSE_TOKEN_SECRET
+        sync: false
+      - key: UNIPULSE_AGENT_SECRET
+        sync: false
+    disk:
+      name: unipulse-data
+      mountPath: /var/data
+      sizeGB: 1

@@ -31,6 +31,9 @@ class FakeB:
         self.expire_all=False
         self.bad_identity=None
         self.no_goal=True
+        self.dashboard_codes=0
+        self.error_status=None
+        self.bad_link_payload=False
 
     def ok(self,data):
         return httpx.Response(200,json={'ok':True,'data':data})
@@ -61,6 +64,14 @@ class FakeB:
         user=self.tokens.get(request.headers.get('Authorization','').removeprefix('Bearer '))
         if user is None:
             return self.error(401,'MISSING_TOKEN')
+        if path=='/v1/dashboard/links':
+            if self.error_status:
+                return self.error(*self.error_status)
+            if self.bad_link_payload:
+                return self.ok({'expires_in':90})
+            self.dashboard_codes+=1
+            return self.ok({'code':'lc_test_%d'%self.dashboard_codes,'expires_in':90,
+                            'expires_at':'2026-11-30T09:01:30+08:00'})
         if path=='/v1/workspace':
             return self.ok({'tasks':list(self.tasks[user].values()),'profile':{'display_name':user}})
         if path=='/v1/tasks' and request.method=='POST':
@@ -165,7 +176,7 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
     def save(self,title='复习机器学习第三章',message='save',**extra):
         return self.store.save(ALICE,message,[{'title':title,**extra}],'')
 
-    async def test_dashboard_link_uses_configured_web_and_users_backend_token(self):
+    async def test_dashboard_link_uses_one_time_code_not_hmac_token(self):
         from urllib.parse import urlsplit, parse_qs
         with patch.dict('os.environ', {'UNIPULSE_DASHBOARD_BASE_URL': 'http://127.0.0.1:8550'}):
             reply = await AgentHarness(self.store).handle('打开看板', 'unused', ALICE, 'link', [])
@@ -173,16 +184,49 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             link = self.store.dashboard_link(ALICE)
             parts = urlsplit(link)
             self.assertEqual(parts.netloc, '127.0.0.1:8550')
-            credential = parse_qs(parts.query)['token'][0]
-            self.assertEqual(self.server.tokens[credential], 'alice')
-            other = parse_qs(urlsplit(self.store.dashboard_link(BOB)).query)['token'][0]
-            self.assertNotEqual(credential, other)
+            query = parse_qs(parts.query)
+            self.assertIn('code', query)
+            self.assertNotIn('token', query)
+            code = query['code'][0]
+            self.assertTrue(code.startswith('lc_'))
+            first_call = next(c for c in self.server.calls if c[1] == '/v1/dashboard/links')
+            self.assertEqual(first_call[0], 'POST')
+            auth = first_call[3].get('authorization') or first_call[3].get('Authorization')
+            self.assertTrue(auth.startswith('Bearer '))
+            # 每次生成新的 code；不把 code 或 HMAC Token 放进 URL 的 token 参数
+            second = parse_qs(urlsplit(self.store.dashboard_link(ALICE)).query)['code'][0]
+            self.assertNotEqual(code, second)
         for base in ['', 'http://remote.invalid', 'https://user:pass@host.invalid',
                      'https://host.invalid?token=ignored', 'https://host.invalid#fragment']:
             with patch.dict('os.environ', {'UNIPULSE_DASHBOARD_BASE_URL': base}):
                 with self.assertRaises(TaskValidationError):
                     self.store.dashboard_link(ALICE)
 
+    async def test_dashboard_link_errors_are_explicit(self):
+        base = {'UNIPULSE_DASHBOARD_BASE_URL': 'http://127.0.0.1:8550'}
+        with patch.dict('os.environ', base):
+            self.server.bad_link_status = False
+            # 401：身份失效
+            self.server.error_status = (401, 'MISSING_TOKEN')
+            with self.assertRaises(TaskValidationError) as info:
+                self.store.dashboard_link(ALICE)
+            self.assertIn('身份凭证无效', str(info.exception))
+            # 403：无权限
+            self.server.error_status = (403, 'FORBIDDEN')
+            with self.assertRaises(TaskValidationError) as info:
+                self.store.dashboard_link(ALICE)
+            self.assertIn('无权', str(info.exception))
+            # 500：后端不可用
+            self.server.error_status = (500, 'INTERNAL_ERROR')
+            with self.assertRaises(TaskValidationError) as info:
+                self.store.dashboard_link(ALICE)
+            self.assertIn('暂时无法', str(info.exception))
+            # 没有 code 字段
+            self.server.error_status = None
+            self.server.bad_link_payload = True
+            with self.assertRaises(TaskValidationError) as info:
+                self.store.dashboard_link(ALICE)
+            self.assertIn('登录码', str(info.exception))
     async def test_creation_preserves_details_without_merging_deadlines_and_reports_ineligible(self):
         task={'title':'大会','event_at':'2026-12-06T14:00:00+08:00','deadlines':[
             {'title':'报名','due_at':'2026-12-02','condition':'乘车同学'},

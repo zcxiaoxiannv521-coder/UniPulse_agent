@@ -23,16 +23,20 @@
 
 from __future__ import annotations
 
+from services import auth_sessions
+
 import base64
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
+from datetime import datetime
 from dataclasses import dataclass
 
-from fastapi import Header, Query
+from fastapi import Header, Query, Request
 
 ENV_AUTH_MODE = "UNIPULSE_AUTH_MODE"
 ENV_TOKEN_SECRET = "UNIPULSE_TOKEN_SECRET"
@@ -64,6 +68,14 @@ class AuthError(Exception):
         self.code = "UNAUTHORIZED"
 
 
+class AuthzError(AuthError):
+    """已认证但无权访问（403），与未认证（401）区分。"""
+
+    def __init__(self, message: str, code: str = "DASHBOARD_SCOPE_DENIED"):
+        super().__init__(message, code)
+        self.code = code
+
+
 class AgentAuthError(Exception):
     """Agent 服务身份认证失败（独立于用户 Token）。"""
 
@@ -85,6 +97,7 @@ class Identity:
     mode: str
     issued_at: int
     expires_at: int
+    scope: str = "user"
 
 
 # ---------------------------------------------------------------- 配置
@@ -172,6 +185,11 @@ def get_token_ttl_minutes() -> int:
 def ensure_configured() -> None:
     """服务启动时调用：配置不对就立刻失败，不要带着错误配置对外提供服务。"""
     mode = get_auth_mode()
+    if mode == MODE_PRODUCTION and os.environ.get(_ALLOW_URL_TOKEN) == "1":
+        raise AuthConfigError(
+            "生产环境禁止启用 UNIPULSE_ALLOW_URL_TOKEN；URL Token 兼容只允许本地演示。"
+            "请删除该变量后重启。"
+        )
     get_secret(mode)
     get_token_ttl_minutes()
 
@@ -298,30 +316,94 @@ def decode_token(
 
 
 # ---------------------------------------------------------------- FastAPI 依赖
-def _extract_token(authorization: str | None, query_token: str | None) -> str:
-    """优先 Authorization: Bearer，其次 ?token=（给看板链接用）。
+_ALLOW_URL_TOKEN = "UNIPULSE_ALLOW_URL_TOKEN"
+_DASHBOARD_ID = r"[A-Za-z0-9_-]{1,100}"
+_DASHBOARD_ROUTES = {
+    ("GET", re.compile(r"^/v1/workspace$")),
+    ("POST", re.compile(r"^/v1/goals$")),
+    ("POST", re.compile(r"^/v1/classes$")),
+    ("POST", re.compile(r"^/v1/notices$")),
+    ("POST", re.compile(r"^/v1/previews$")),
+    ("GET", re.compile(rf"^/v1/previews/{_DASHBOARD_ID}$")),
+    ("POST", re.compile(rf"^/v1/actions/{_DASHBOARD_ID}/confirm$")),
+    ("POST", re.compile(rf"^/v1/actions/{_DASHBOARD_ID}/cancel$")),
+    ("POST", re.compile(r"^/v1/timetables/preview$")),
+    ("GET", re.compile(rf"^/v1/timetables/{_DASHBOARD_ID}$")),
+    ("POST", re.compile(rf"^/v1/timetables/{_DASHBOARD_ID}/confirm$")),
+    ("POST", re.compile(rf"^/v1/tasks/{_DASHBOARD_ID}/progress$")),
+    ("POST", re.compile(rf"^/v1/tasks/{_DASHBOARD_ID}/time$")),
+}
 
-    两种方式拿到的都是签名 Token，不是明文 user_id。
-    """
+
+def _allow_url_token() -> bool:
+    """所有环境默认关闭；仅显式开启且非 production 才兼容 URL Token。"""
+    if os.environ.get(_ALLOW_URL_TOKEN) != "1":
+        return False
+    return get_auth_mode() != MODE_PRODUCTION
+
+
+def _dashboard_path_allowed(method: str, path: str) -> bool:
+    return any(method == allow_method and pattern.match(path)
+               for allow_method, pattern in _DASHBOARD_ROUTES)
+
+
+def _extract_token(authorization: str | None, query_token: str | None) -> str:
+    """只允许 Authorization: Bearer；?token= 仅兼容开关打开时可用。"""
     if authorization:
         scheme, _, value = authorization.partition(" ")
         if scheme.lower() == "bearer" and value.strip():
             return value.strip()
         raise AuthError("Authorization 头格式应为 'Bearer <token>'", "MALFORMED_TOKEN")
     if query_token:
+        if not _allow_url_token():
+            raise AuthError("URL 中的 token 已停用，请从企微重新获取登录链接。", "URL_TOKEN_DISABLED")
         return query_token
-    raise AuthError("缺少访问凭据，请从企微重新获取计划表链接", "MISSING_TOKEN")
+    raise AuthError("缺少访问凭据，请从企微重新获取登录链接。", "MISSING_TOKEN")
+
+
+def _decode_dashboard_session(token: str) -> Identity:
+    record = auth_sessions.validate_dashboard_session(token)
+    if record is None:
+        raise AuthError("看板会话无效或已过期", "BAD_SESSION")
+    expires = int(datetime.fromisoformat(record["expires_at"]).timestamp())
+    return Identity(
+        user_id=record["user_id"], mode=get_auth_mode(),
+        issued_at=int(time.time()), expires_at=expires, scope="dashboard",
+    )
 
 
 def require_identity(
+    request: Request,
     authorization: str | None = Header(default=None, description="Bearer <token>"),
     token: str | None = Query(
-        default=None, description="看板链接里的 token（与 Authorization 二选一）"
+        default=None, description="已停用；仅兼容开关允许的旧看板链接"
     ),
 ) -> Identity:
-    """FastAPI 依赖：校验通过后把 Identity 注入路由函数。"""
+    """校验通过后把 Identity 注入路由函数。"""
     raw = _extract_token(authorization, token)
+    if raw.startswith(auth_sessions.SESSION_PREFIX) and "." not in raw:
+        identity = _decode_dashboard_session(raw)
+        if not _dashboard_path_allowed(request.method, request.url.path):
+            raise AuthzError("该接口不允许看板会话访问")
+        return identity
+    if raw.startswith(auth_sessions.CODE_PREFIX):
+        raise AuthError("一次性登录码不能用于业务接口", "MALFORMED_TOKEN")
     return decode_token(raw)
+
+
+def require_dashboard_session(
+    authorization: str | None = Header(default=None, description="Bearer <st_...>"),
+) -> Identity:
+    """只接受 Dashboard Session Token（用于 logout）。"""
+    if not authorization:
+        raise AuthError("缺少看板会话凭据", "MISSING_TOKEN")
+    scheme, _, value = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not value.strip():
+        raise AuthError("Authorization 头格式应为 'Bearer <token>'", "MALFORMED_TOKEN")
+    raw = value.strip()
+    if not raw.startswith(auth_sessions.SESSION_PREFIX) or "." in raw:
+        raise AuthError("logout 只接受看板会话 Token", "BAD_SESSION")
+    return _decode_dashboard_session(raw)
 
 
 # ---------------------------------------------------------------- 命令行

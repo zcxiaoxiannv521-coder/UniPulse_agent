@@ -267,3 +267,25 @@ CREATE TABLE IF NOT EXISTS timetable_imports (
 );
 CREATE INDEX IF NOT EXISTS idx_timetable_imports_user
     ON timetable_imports(user_id, status);
+
+-- 手机看板一次性登录码（只存哈希，一次性消费）
+CREATE TABLE IF NOT EXISTS dashboard_login_codes (
+    code_hash  TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at    TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_login_codes_user ON dashboard_login_codes(user_id);
+
+-- 看板会话（只存哈希，可服务端撤销）
+CREATE TABLE IF NOT EXISTS dashboard_sessions (
+    session_hash TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    expires_at   TEXT NOT NULL,
+    revoked_at   TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON dashboard_sessions(user_id);

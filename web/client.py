@@ -16,9 +16,10 @@ TZ = timezone(timedelta(hours=8))
 class ClientError(Exception):
     """可以向用户展示的失败，不将失败返回成成功。"""
 
-    def __init__(self, message, code=None):
+    def __init__(self, message, code=None, status=None):
         super().__init__(message)
         self.code = code
+        self.status = status
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -36,18 +37,45 @@ def clear_access(session):
             del session[key]
 
 
-def accept_access_link(session, query):
-    """Consume a short-lived link into this session; B still verifies the Token."""
-    if "token" not in query:
-        return
-    values = query.get_all("token") if hasattr(query, "get_all") else [query.get("token")]
-    del query["token"]
-    if len(values) != 1 or not isinstance(values[0], str) or not values[0].strip() or len(values[0]) > 4096:
-        raise ClientError("网页访问链接无效，请回企微重新获取。")
-    token = values[0].strip()
-    if session.get("api_token") != token:
-        clear_access(session)
-        session["api_token"] = token
+def exchange_login_code(base, code):
+    """用一次性 code 兑换 Dashboard Session（不带 Bearer）。"""
+    parsed = urlparse(base)
+    if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+            or (parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"})):
+        raise ClientError("后端地址必须是 HTTPS（本机调试除外）。")
+    payload = json.dumps({"code": code}).encode("utf-8")
+    request = Request(base.rstrip("/") + "/v1/auth/exchange", data=payload, method="POST",
+                      headers={"Content-Type": "application/json", "Accept": "application/json"})
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    try:
+        with opener.open(request, timeout=15) as response:
+            body = json.load(response)
+    except HTTPError as exc:
+        raise ClientError("登录链接无效或已过期，请回企微重新获取。", status=exc.code) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise ClientError("无法连接后端，请稍后重新获取登录链接。") from exc
+    data = body.get("data") if isinstance(body, dict) and body.get("ok") is True else None
+    token = data.get("session_token") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not token.startswith("st_"):
+        raise ClientError("后端没有返回有效的看板会话。")
+    return token
+
+
+def accept_access_link(session, query, base):
+    """消费一次性 code；成功后把 Session 存入 session_state，并清理 URL。"""
+    if "token" in query:
+        del query["token"]
+        raise ClientError("旧的登录链接已停用，请回企微重新获取个人看板链接。")
+    if "code" not in query:
+        return False
+    values = query.get_all("code") if hasattr(query, "get_all") else [query.get("code")]
+    del query["code"]
+    if len(values) != 1 or not isinstance(values[0], str) or not values[0].strip() or len(values[0]) > 512:
+        raise ClientError("登录链接无效，请回企微重新获取。")
+    token = exchange_login_code(base, values[0].strip())
+    clear_access(session)
+    session["api_token"] = token
+    return True
 
 
 def parse_time(value):
@@ -334,7 +362,7 @@ class ApiClient:
                             404: "没有找到这条记录。", 409: "数据已变化，请刷新后重新预览。",
                             422: "后端拒绝了输入，请检查表单。"}
                 message = messages.get(exc.code, "后端暂时无法完成请求，请稍后重试。")
-            raise ClientError(message, code=code) from exc
+            raise ClientError(message, code=code, status=exc.code) from exc
         except (URLError, TimeoutError, OSError) as exc:
             raise ClientError("无法连接后端。请确认地址和服务状态；页面未切换为模拟成功。") from exc
         except (ValueError, TypeError) as exc:
@@ -457,16 +485,20 @@ class ApiClient:
         body = {"confirm_code": confirm_code} if confirm_code else {}
         return self._request("POST", "/actions/" + quote(action_id, safe="") + "/confirm", body)
 
+    def logout(self):
+        return self._request("POST", "/auth/logout", {})
+
     def chat(self, message):
         return self._request("POST", "/agent/messages", {"message": message})
 
 
 def make_client(session):
-    base = os.getenv("UNIPULSE_API_BASE", "").strip()
+    from web.settings import get_api_base, local_test_token
+    base = get_api_base()
     if base:
         token = session.get("api_token", "")
-        if not token and os.getenv("UNIPULSE_LOCAL_TEST") == "1":
-            token = os.getenv("UNIPULSE_API_TOKEN", "")
+        if not token:
+            token = local_test_token()
         if not token:
             raise ClientError("请先提供本次会话的测试访问凭据；企微身份绑定尚待后端联调。")
         return ApiClient(base, token)
