@@ -245,6 +245,38 @@ class PageTests(unittest.TestCase):
             read.assert_not_called()
             self.assertEqual(app.text_input[0].label,'本次会话的测试访问凭据')
 
+    def test_agent_link_logs_in_clears_old_private_state_and_removes_query_token(self):
+        state = initial_workspace()
+        state['generated_at'] = '2026-11-30T09:00:00+08:00'
+        seen = []
+        def snapshot(client):
+            seen.append(client.token)
+            return state
+        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8550'}), patch('web.client.ApiClient.snapshot', snapshot):
+            app = AppTest.from_file(str(APP), default_timeout=45)
+            app.session_state['api_token'] = 'old-user'
+            app.session_state['chat_history'] = [{'private':'old-user-data'}]
+            app.session_state['tt_preview'] = {'id':'old-preview'}
+            app.query_params['token'] = 'new-user-token'
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.session_state['api_token'], 'new-user-token')
+            self.assertEqual(seen, ['new-user-token'])
+            self.assertNotIn('token', app.query_params)
+            self.assertNotIn('chat_history', app.session_state)
+            self.assertNotIn('tt_preview', app.session_state)
+
+    def test_expired_agent_link_does_not_fall_back_to_demo(self):
+        from web.client import ClientError
+        with patch.dict(os.environ, {'UNIPULSE_API_BASE':'http://127.0.0.1:8550'}), patch('web.client.ApiClient.snapshot', side_effect=ClientError('凭据已过期')):
+            app = AppTest.from_file(str(APP), default_timeout=45)
+            app.query_params['token'] = 'expired-link-token'
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertTrue(app.error)
+            self.assertNotIn('token', app.query_params)
+            self.assertNotIn('林同学', '\n'.join(x.value for x in app.markdown))
+
     def test_api_denial_does_not_show_demo_data(self):
         from web.client import ClientError
         with patch.dict(os.environ,{'UNIPULSE_API_BASE':'http://127.0.0.1:8000'}),patch('web.client.ApiClient.snapshot',side_effect=ClientError('没有权限访问这项数据。')):

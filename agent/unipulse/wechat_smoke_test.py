@@ -77,6 +77,16 @@ def main():
     async def on_file(frame):
         await handle_timetable_file(client,frame,bot_id,timetable,model_lock,generate_req_id('stream'))
 
+    @client.on("disconnected")
+    def on_disconnected(_reason):
+        nonlocal authenticated
+        authenticated = False
+        print("企微连接已断开，暂时无法收发消息；请保留此窗口等待重连，并确认其他电脑未运行同一机器人。", flush=True)
+
+    @client.on("reconnecting")
+    def on_reconnecting(attempt):
+        print(f"正在重新连接企微（第{attempt}次），认证成功后再继续测试。", flush=True)
+
     @client.on("message.text")
     async def on_text(frame):
         body = frame.get("body", {})

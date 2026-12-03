@@ -5,6 +5,8 @@ No public listener, mock identity, automatic binding, or implicit data reset.
 from __future__ import annotations
 
 import argparse
+import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -83,6 +85,7 @@ def role_env(role, config):
         values = dotenv_values(STATE / "agent.env")
         env.update({k: v for k, v in values.items() if k in allowed and v})
         env.update(UNIPULSE_BASE_URL=BASE, UNIPULSE_AGENT_SECRET=config["agent_secret"],
+                   UNIPULSE_DASHBOARD_BASE_URL=WEB,
                    TASK_BACKEND="http", AGENT_RUNTIME="native",
                    UNIPULSE_IDENTITY_CAPTURE=str(STATE / "sender.json"))
     else:
@@ -102,6 +105,22 @@ def issue_token(config, state=STATE):
     path = state / "web-token.txt"
     private_write(path, token + "\n")
     return path
+
+
+def acquire_agent_lock(bot_id, state=STATE):
+    """Prevent duplicate menu launches for this bot in this local checkout."""
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    name = "agent-" + hashlib.sha256(bot_id.encode()).hexdigest()[:24] + ".lock"
+    fd = os.open(state / name, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise OperatorError("本机已有同一机器人的 Agent 在运行，请保留原窗口；不要重复启动。") from None
+    os.ftruncate(fd, 0)
+    os.write(fd, str(os.getpid()).encode())
+    os.set_inheritable(fd, True)
+    return fd
 
 
 def health():
@@ -204,6 +223,7 @@ def main():
             elif not health():
                 raise OperatorError("请先启动独立后端和网页。")
             else:
+                acquire_agent_lock(env["WECHAT_BOT_ID"])
                 os.chdir(AGENT)
                 os.execve(sys.executable, [sys.executable, "wechat_smoke_test.py"], env)
         else:

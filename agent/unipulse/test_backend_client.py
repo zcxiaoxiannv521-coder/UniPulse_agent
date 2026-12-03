@@ -165,6 +165,24 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
     def save(self,title='复习机器学习第三章',message='save',**extra):
         return self.store.save(ALICE,message,[{'title':title,**extra}],'')
 
+    async def test_dashboard_link_uses_configured_web_and_users_backend_token(self):
+        from urllib.parse import urlsplit, parse_qs
+        with patch.dict('os.environ', {'UNIPULSE_DASHBOARD_BASE_URL': 'http://127.0.0.1:8550'}):
+            reply = await AgentHarness(self.store).handle('打开看板', 'unused', ALICE, 'link', [])
+            self.assertTrue(reply.sensitive)
+            link = self.store.dashboard_link(ALICE)
+            parts = urlsplit(link)
+            self.assertEqual(parts.netloc, '127.0.0.1:8550')
+            credential = parse_qs(parts.query)['token'][0]
+            self.assertEqual(self.server.tokens[credential], 'alice')
+            other = parse_qs(urlsplit(self.store.dashboard_link(BOB)).query)['token'][0]
+            self.assertNotEqual(credential, other)
+        for base in ['', 'http://remote.invalid', 'https://user:pass@host.invalid',
+                     'https://host.invalid?token=ignored', 'https://host.invalid#fragment']:
+            with patch.dict('os.environ', {'UNIPULSE_DASHBOARD_BASE_URL': base}):
+                with self.assertRaises(TaskValidationError):
+                    self.store.dashboard_link(ALICE)
+
     async def test_creation_preserves_details_without_merging_deadlines_and_reports_ineligible(self):
         task={'title':'大会','event_at':'2026-12-06T14:00:00+08:00','deadlines':[
             {'title':'报名','due_at':'2026-12-02','condition':'乘车同学'},

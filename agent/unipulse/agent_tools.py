@@ -256,8 +256,8 @@ class AgentHarness:
             normalized = text.strip(" \t\r\n。！!?.？~～").lower()
             if normalized in {"打开看板", "打开我的任务看板", "查看网页", "打开网页", "发一下计划表", "任务网页"}:
                 if hasattr(self.task_store, "dashboard_link"):
-                    return AgentReply("[打开我的任务看板](" + self.task_store.dashboard_link(scope) + ")\n链接15分钟内有效，请勿转发。", sensitive=True)
-                return AgentReply("当前使用本地任务库，请先接入共享后端和网页。")
+                    return AgentReply("[打开我的任务看板](" + self.task_store.dashboard_link(scope) + ")\n链接短时有效，请勿转发。", sensitive=True)
+                return AgentReply("当前 Agent 尚未提供网页入口，请检查网页链接配置。")
             quick = explicit_task_command(text)
             if quick:
                 action, title = quick

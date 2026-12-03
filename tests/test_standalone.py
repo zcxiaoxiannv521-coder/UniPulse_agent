@@ -59,6 +59,7 @@ def test_agent_uses_same_base_without_signing_secret(tmp_path, monkeypatch):
     runner.private_write(state / "agent.env", "WECHAT_BOT_ID=test-bot\nUNIPULSE_BASE_URL=https://wrong.invalid\nUNIPULSE_TOKEN_SECRET=bad\n")
     env = runner.role_env("agent", config)
     assert env["UNIPULSE_BASE_URL"] == runner.BASE
+    assert env["UNIPULSE_DASHBOARD_BASE_URL"] == runner.WEB
     assert env["UNIPULSE_AGENT_SECRET"] == config["agent_secret"]
     assert "UNIPULSE_TOKEN_SECRET" not in env
     assert env["TASK_BACKEND"] == "http"
@@ -109,3 +110,16 @@ def test_bind_checks_bot_age_and_existing_owner(tmp_path):
         runner.bind_sender(state, db_path)
     with closing(get_connection(db_path)) as db:
         assert db.execute("SELECT wecom_userid FROM users WHERE id=?", (runner.USER,)).fetchone()[0] == "synthetic-unit-sender"
+
+
+def test_duplicate_agent_launch_is_blocked_until_old_process_releases_lock(tmp_path):
+    first = runner.acquire_agent_lock('synthetic-bot', tmp_path)
+    try:
+        with pytest.raises(runner.OperatorError):
+            runner.acquire_agent_lock('synthetic-bot', tmp_path)
+        other = runner.acquire_agent_lock('another-bot', tmp_path)
+        os.close(other)
+    finally:
+        os.close(first)
+    next_launch = runner.acquire_agent_lock('synthetic-bot', tmp_path)
+    os.close(next_launch)
