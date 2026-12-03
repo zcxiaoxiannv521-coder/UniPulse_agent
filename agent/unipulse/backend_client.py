@@ -83,6 +83,11 @@ class BackendClient:
             'TASK_NOT_FOUND': '任务不存在或不属于当前用户，本次未修改。',
             'TASK_ALREADY_DONE': '该任务已完成，本次没有重复更新。',
             'CLASS_TIME_CONFLICT': '课程与已有课次时间冲突，未覆盖原课表，请核对后重试。',
+            'PREVIEW_EXPIRED': '预览已过期，考试和计划都没有修改；请重新发送通知生成新预览。',
+            'PREVIEW_NOT_PENDING': '该预览已经确认或取消，本次没有重复提交。',
+            'VERSION_CONFLICT': '考试或计划已有更新，本次没有提交；请重新获取最新计划后再试。',
+            'EXAM_NOT_FOUND': '未找到对应考试，本次没有修改。',
+            'NOTICE_NOT_FOUND': '原始通知记录不存在，本次没有修改。',
         }
         message = messages.get(code, 'B 后端暂时无法完成操作，请核对输入或稍后重试。')
         if response.status_code == 401 and code not in messages:

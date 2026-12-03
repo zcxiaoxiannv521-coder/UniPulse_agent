@@ -6,7 +6,7 @@ import sqlite3
 import time
 from contextvars import ContextVar
 from contextlib import closing
-from urllib.parse import urlparse, urlencode
+from urllib.parse import urlparse, urlencode, quote
 
 from backend_client import BackendClient, BackendError
 from long_term_memory import search_terms
@@ -297,6 +297,71 @@ class BackendTaskStore(TaskStore):
         result,_=self._operation(scope,message_id,'time-item',0,{'id':row['id'],'total':total},send)
         self._remember_receipt(scope,message_id,'time',result)
         return result['message']
+
+    def save_notice(self, scope, text, wecom_msg_id=None):
+        self._scope(scope)
+        payload = {'text': text}
+        if wecom_msg_id:
+            payload['wecom_msg_id'] = wecom_msg_id
+        return self.client.request(scope, 'POST', '/notices', payload)
+
+    def match_notice(self, scope, candidate):
+        self._scope(scope)
+        return self.client.request(scope, 'POST', '/notices/match', {'candidate': candidate})
+
+    def get_exam_preview(self, scope, preview_id):
+        self._scope(scope)
+        return self.client.request(scope, 'GET', '/previews/' + quote(preview_id, safe=''))
+
+    def plan_preview(self, scope, notice_text, new_start, title=None, course=None, date=None,
+                     wecom_msg_id=None):
+        """保存通知 → 匹配考试 → 生成 B 的改期预览；不修改正式数据。"""
+        self._scope(scope)
+        notice = self.save_notice(scope, notice_text, wecom_msg_id=wecom_msg_id)
+        candidate = {'type': 'exam', 'source_excerpt': notice_text[:500]}
+        if title:
+            candidate['title'] = title
+        if course:
+            candidate['course'] = course
+        if date:
+            candidate['date'] = date
+        matched = self.match_notice(scope, candidate)
+        candidates = matched.get('candidates') or []
+        if not candidates:
+            raise TaskValidationError('没有匹配到当前用户的考试；请核对考试名称，或先在网页建立考试。')
+        if len(candidates) > 1:
+            names = '、'.join(item.get('title') or item.get('id') for item in candidates[:5])
+            raise TaskValidationError(f'匹配到多场考试：{names}。请说明是哪一场。')
+        exam = candidates[0]
+        preview = self.client.request(scope, 'POST', '/previews', {
+            'event_id': exam['id'], 'new_start': new_start,
+            'source_notice_ids': [notice['id']],
+        })
+        return {'notice': notice, 'exam': exam, 'preview': preview, 'matched': matched}
+
+    def confirm_exam_preview(self, scope, preview_id, expected_version=None):
+        """确认 B 的考试改期预览；超时后用 GET 预览核实，避免重复确认。"""
+        self._scope(scope)
+        payload = {}
+        if expected_version is not None:
+            payload['expected_version'] = expected_version
+        try:
+            return self.client.request(
+                scope, 'POST', '/actions/' + quote(preview_id, safe='') + '/confirm', payload
+            )
+        except BackendError as exc:
+            if not exc.uncertain:
+                raise
+            try:
+                current = self.get_exam_preview(scope, preview_id)
+            except BackendError:
+                raise exc
+            if current.get('status') == 'applied':
+                return {'duplicate': True, 'recovered': True, 'preview': current,
+                        'message': '确认请求超时，但查询显示已经生效，未重复提交。'}
+            raise TaskValidationError(
+                '确认请求超时，当前预览仍未生效；请稍后重试，或到网页计划页核对。'
+            )
 
     def confirm(self,scope,action_id):
         with closing(sqlite3.connect(self.path)) as db:
