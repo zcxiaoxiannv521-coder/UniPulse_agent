@@ -125,11 +125,13 @@ TIME_TOOL = {"type":"function","function":{
         "title":{"type":"string"},"minutes":{"type":"integer"},"mode":{"type":"string","enum":["increment","total"]}},
         "required":["title","minutes","mode"],"additionalProperties":False}}}
 PREVIEW_TOOL = {"type": "function", "function": {
-    "name": "preview_exam_change", "description": "用户明确要求考试改期时调用 B 生成真实排程预览，不新增普通任务，不修改正式考试。",
+    "name": "preview_exam_change",
+    "description": "用户粘贴考试改期通知并明确新时间时调用：先保存通知、匹配已有考试，再由 B 生成真实排程预览；不改正式考试。",
     "parameters": {"type": "object", "properties": {
-        "title": {"type": "string", "description": "已有考试名称"},
+        "notice_text": {"type": "string", "description": "用户粘贴的通知原文（保留原文，用于保存与展示）"},
+        "title": {"type": "string", "description": "通知里的考试/课程名称（可选）"},
         "new_start": {"type": "string", "description": "明确的新考试时间，必须带+08:00时区"}},
-        "required": ["title", "new_start"], "additionalProperties": False}}}
+        "required": ["notice_text", "new_start"], "additionalProperties": False}}}
 
 @dataclass
 class AgentReply:
@@ -201,6 +203,7 @@ class AgentHarness:
         self.runtime = runtime
         self.task_store = task_store
         self.long_memory = long_memory if long_memory is not None else LongTermMemory(task_store.path.with_name("long_term_memory.sqlite3"))
+        self._exam_pending = {}
 
     def reply_sent(self, scope, reply):
         self.task_store.set_focus(scope, reply.focus_action_id)
@@ -248,6 +251,67 @@ class AgentHarness:
         print("操作：confirm_tasks；状态：已保存并重查。", flush=True)
         return AgentReply("已记下：" + ("\n\n" if len(tasks) > 1 else "") + format_tasks(tasks), preview["action_id"])
 
+    def _format_exam_preview(self, result):
+        notice = result["notice"]
+        exam = result["exam"]
+        preview = result["preview"]
+        capacity = preview.get("capacity") or {}
+        lines = [
+            "通知原文：" + (notice.get("text") or "").strip()[:500],
+            f"匹配考试：{exam.get('title') or exam.get('id')}（{exam.get('date') or ''}）",
+            "原时间：" + (preview.get("old") or "未提供"),
+            "新时间：" + (preview.get("new") or "未提供"),
+        ]
+        affected = [
+            item for item in preview.get("changes", [])
+            if str(item.get("label", "")).startswith(("学习块调整", "移出", "新增"))
+        ]
+        if affected:
+            lines.append("受影响计划：")
+            for item in affected[:5]:
+                lines.append(f"- {item.get('label')}：{item.get('before')} → {item.get('after')}")
+        else:
+            lines.append("受影响计划：无学习块变化。")
+        unplaced = int(capacity.get("unplaced_minutes") or 0)
+        if unplaced:
+            lines.append(
+                f"排程缺口：需要 {capacity.get('required_minutes', 0)} 分钟，"
+                f"已排 {capacity.get('kept_minutes', 0)} 分钟，未排 {unplaced} 分钟。"
+            )
+        else:
+            lines.append(
+                f"排程缺口：无（需要 {capacity.get('required_minutes', 0)} 分钟，"
+                f"已排 {capacity.get('kept_minutes', 0)} 分钟）。"
+            )
+        code = preview.get("confirm_code")
+        lines.append(f"回复「确认 {code}」应用；{preview.get('expires_at')} 前有效。")
+        return "\n".join(lines)
+
+    def _confirm_exam(self, scope, code=None):
+        pending = self._exam_pending.get(scope)
+        if not pending:
+            return AgentReply("现在没有待确认的考试改期预览。")
+        if code:
+            allowed = {str(pending["code"]).lower(), str(pending["id"]).lower()}
+            if code.strip().lower() not in allowed:
+                return AgentReply("确认编号不匹配，本次没有提交；请使用预览里给出的编号。")
+        try:
+            result = self.task_store.confirm_exam_preview(
+                scope, pending["id"], expected_version=pending.get("version")
+            )
+        except TaskValidationError as error:
+            return AgentReply(str(error))
+        self._exam_pending.pop(scope, None)
+        prefix = "这次改期已经确认过，没有重复写入。" if result.get("duplicate") else "已确认并写入正式数据。"
+        try:
+            workspace = self.task_store._workspace(scope)
+            exams = workspace.get("exams") or workspace.get("events") or []
+            exam = next((e for e in exams if e.get("id") == pending["exam_id"]), None)
+            tail = f"\n当前考试时间：{exam.get('start_at')}" if exam else ""
+        except BackendError:
+            tail = "\n后端已确认，但重查暂时失败；请稍后在网页核对。"
+        return AgentReply(prefix + tail)
+
     async def handle(self, text, api_key, scope, message_id, history, on_text=None):
         token=None
         try:
@@ -258,6 +322,9 @@ class AgentHarness:
                 if hasattr(self.task_store, "dashboard_link"):
                     return AgentReply("[打开我的任务看板](" + self.task_store.dashboard_link(scope) + ")\n链接短时有效，请勿转发。", sensitive=True)
                 return AgentReply("当前 Agent 尚未提供网页入口，请检查网页链接配置。")
+            exam_confirm = re.fullmatch(r"确认\s*([A-Za-z0-9_-]{3,})?", normalized)
+            if exam_confirm and scope in self._exam_pending:
+                return await asyncio.to_thread(self._confirm_exam, scope, exam_confirm.group(1))
             quick = explicit_task_command(text)
             if quick:
                 action, title = quick
@@ -392,10 +459,28 @@ class AgentHarness:
                     raise TaskValidationError("请明确指出已完成的事项，这次没有更新。")
                 return AgentReply(self.task_store.complete_task(scope, message_id, arguments["title"]))
             if name == "preview_exam_change":
-                if (notice_mode or len(tool_calls) != 1 or set(arguments) != {"title", "new_start"}
-                        or not hasattr(self.task_store, "plan_preview") or re.search(r"不要|假如|如果", text)):
-                    raise TaskValidationError("本次未生成改期预览，请明确考试和新时间。")
-                return AgentReply(self.task_store.plan_preview(scope, **arguments))
+                if (len(tool_calls) != 1
+                        or not {"notice_text", "new_start"} <= set(arguments)
+                        or set(arguments) - {"notice_text", "title", "new_start"}
+                        or not hasattr(self.task_store, "plan_preview")
+                        or re.search(r"不要|假如|如果", text)):
+                    raise TaskValidationError("本次未生成改期预览，请明确通知原文和新考试时间。")
+                result = self.task_store.plan_preview(
+                    scope,
+                    notice_text=arguments["notice_text"],
+                    new_start=arguments["new_start"],
+                    title=arguments.get("title"),
+                    wecom_msg_id=message_id,
+                )
+                preview = result["preview"]
+                self._exam_pending[scope] = {
+                    "id": preview.get("id"),
+                    "code": preview.get("confirm_code"),
+                    "version": preview.get("expected_version"),
+                    "exam_id": result["exam"].get("id"),
+                }
+                print("工具调用：preview_exam_change；状态：已生成 B 预览，等待用户确认。", flush=True)
+                return AgentReply(self._format_exam_preview(result))
             if name == "delete_tasks":
                 if (not deletion_requested or notice_mode or len(tool_calls) != 1
                         or set(arguments) - {"titles", "expired"}):
