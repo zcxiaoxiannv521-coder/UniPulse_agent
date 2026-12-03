@@ -1,5 +1,6 @@
 """B HTTP boundary. Credentials live only in this client's memory/environment."""
 import json
+import ipaddress
 import os
 import threading
 import time
@@ -25,12 +26,22 @@ class _Identity:
 
 
 class BackendClient:
-    def __init__(self, base_url, agent_secret, *, transport=None, clock=time.monotonic, timeout=8):
+    def __init__(self, base_url, agent_secret, *, transport=None, clock=time.monotonic, timeout=8,
+                 allow_http_origin=''):
         parsed = urlparse(base_url)
+        lan_http = False
+        if (parsed.scheme == 'http' and parsed.path in ('', '/') and allow_http_origin
+                and base_url.rstrip('/') == allow_http_origin.rstrip('/')):
+            try:
+                address = ipaddress.ip_address(parsed.hostname)
+                lan_http = any(address in ipaddress.ip_network(network) for network in
+                               ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+            except ValueError:
+                pass
         if (parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password
                 or parsed.query or parsed.fragment
-                or (parsed.scheme == 'http' and parsed.hostname not in {'localhost', '127.0.0.1', '::1'})):
-            raise BackendError('CONFIG', 'UNIPULSE_BASE_URL 请使用本机 HTTP 或远程 HTTPS 后端地址。')
+                or (parsed.scheme == 'http' and parsed.hostname not in {'localhost', '127.0.0.1', '::1'} and not lan_http)):
+            raise BackendError('CONFIG', '请使用本机 HTTP 或远程 HTTPS；内网联调需显式设置 UNIPULSE_ALLOW_LAN_HTTP=1，或指定匹配的 UNIPULSE_ALLOW_HTTP_ORIGIN。')
         if not agent_secret or len(agent_secret.strip()) < 32:
             raise BackendError('CONFIG', '请在本地环境配置 UNIPULSE_AGENT_SECRET，与 B 服务保持一致（至少32位）；不要发到聊天中。')
         self.base_url = base_url.rstrip('/')
@@ -42,8 +53,13 @@ class BackendClient:
 
     @classmethod
     def from_env(cls):
-        return cls(os.getenv('UNIPULSE_BASE_URL', 'http://127.0.0.1:8000').strip(),
-                   os.getenv('UNIPULSE_AGENT_SECRET', ''))
+        base_url = os.getenv('UNIPULSE_BASE_URL', 'http://127.0.0.1:8000').strip()
+        allowed_origin = os.getenv('UNIPULSE_ALLOW_HTTP_ORIGIN', '').strip()
+        if not allowed_origin and os.getenv('UNIPULSE_ALLOW_LAN_HTTP', '0').strip() == '1':
+            allowed_origin = base_url
+        return cls(base_url,
+                   os.getenv('UNIPULSE_AGENT_SECRET', ''),
+                   allow_http_origin=allowed_origin)
 
     def close(self):
         self._http.close()

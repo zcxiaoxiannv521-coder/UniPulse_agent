@@ -66,6 +66,10 @@ B 的 POST /tasks 暂无客户端幂等键；创建已提交但响应丢失时�
 
 ## 5. 当前边界
 
+兼容 B 的联调配置：`UNIPULSE_ALLOW_LAN_HTTP=1` 允许当前 `UNIPULSE_BASE_URL` 使用 RFC1918 IPv4 的 HTTP 服务，默认是0。它不允许公网 HTTP、链路本地地址或域名；如同时填写下面的 `UNIPULSE_ALLOW_HTTP_ORIGIN`，仍必须与当前 B 地址完全一致，不能靠开关绕过指定地址检查。
+
+内网 HTTP 联调：仅当 B 的指定服务位于可信内网时，将 `.env` 的 `UNIPULSE_ALLOW_HTTP_ORIGIN` 设置为与 `UNIPULSE_BASE_URL` 完全相同的 `http://内网IP:端口`。仅允许 RFC1918 IPv4，不能填写通配符、域名或公网 HTTP；协议、IP 和端口必须匹配。不自动放行其他内网地址，HTTP 不加密传输，公网部署仍使用 HTTPS。配置更新后重启正式版机器人。配置校验通过不代表网络、身份换取或企微验收成功。
+
 - B 已补齐 workspace.tasks 的 detail/due_at 等字段，本分支已同步；A 的真实 HTTP 测试验证可重查日期与备注，不从旧本地库补充权威字段。
 - 正式接口暂不支持删除 detail 中单个截止点；“清理过期子事项”本轮明确不执行，不擅自删整项。
 - 正式考试改期、目标接入与主动提醒属于下一阶段，本版入口不启动提醒 Worker，也没有 B 的确认工具。旧本地 T 编号只兼容普通待办草稿，不能确认 B 的考试预览。

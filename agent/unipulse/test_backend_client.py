@@ -19,6 +19,48 @@ ALICE=json.dumps(['bot-a','alice'])
 BOB=json.dumps(['bot-a','bob'])
 
 
+class LANConfigTests(unittest.TestCase):
+    def test_lan_switch_is_opt_in_and_rejects_non_lan(self):
+        config={'UNIPULSE_BASE_URL':'http://172.28.44.61:8000','UNIPULSE_AGENT_SECRET':SECRET,
+                'UNIPULSE_ALLOW_HTTP_ORIGIN':'','UNIPULSE_ALLOW_LAN_HTTP':'0'}
+        with patch.dict('os.environ',config):
+            with self.assertRaises(BackendError):
+                BackendClient.from_env()
+        config['UNIPULSE_ALLOW_LAN_HTTP']='1'
+        with patch.dict('os.environ',config):
+            client=BackendClient.from_env()
+            self.addCleanup(client.close)
+            self.assertEqual(client.base_url,config['UNIPULSE_BASE_URL'])
+        for base in ['http://8.8.8.8:8000','http://169.254.169.254','http://example.com:8000']:
+            with self.subTest(base=base),patch.dict('os.environ',{**config,'UNIPULSE_BASE_URL':base}):
+                with self.assertRaises(BackendError):
+                    BackendClient.from_env()
+        with patch.dict('os.environ',{**config,'UNIPULSE_ALLOW_HTTP_ORIGIN':'http://172.28.44.62:8000'}):
+            with self.assertRaises(BackendError):
+                BackendClient.from_env()
+
+    def test_lan_http_requires_exact_explicit_origin(self):
+        origin='http://172.28.44.61:8000'
+        with self.assertRaises(BackendError):
+            BackendClient(origin,SECRET)
+        with patch.dict('os.environ',{'UNIPULSE_BASE_URL':origin,'UNIPULSE_AGENT_SECRET':SECRET,
+                                     'UNIPULSE_ALLOW_HTTP_ORIGIN':origin}):
+            client=BackendClient.from_env()
+            self.addCleanup(client.close)
+            self.assertEqual(client.base_url,origin)
+        for candidate,allowed in [
+            ('http://172.28.44.62:8000',origin),
+            ('http://172.28.44.61:8001',origin),
+            (origin,'*'),
+            ('http://8.8.8.8:8000','http://8.8.8.8:8000'),
+            ('http://example.com:8000','http://example.com:8000'),
+            ('http://user:pass@172.28.44.61:8000','http://user:pass@172.28.44.61:8000'),
+            (origin+'?token=x',origin+'?token=x'),
+        ]:
+            with self.subTest(candidate=candidate),self.assertRaises(BackendError):
+                BackendClient(candidate,SECRET,allow_http_origin=allowed)
+
+
 class FakeB:
     def __init__(self):
         self.calls=[]
