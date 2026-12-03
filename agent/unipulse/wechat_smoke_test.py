@@ -181,6 +181,9 @@ def main():
 
     @client.on("error")
     def on_error(error):
+        if isinstance(error, ImportError) and "python-socks" in str(error):
+            print("当前企微连接需要 SOCKS 代理组件。请安装 requirements-standalone.txt 后停止旧进程，再从菜单选择3重新启动。", flush=True)
+            return
         print(f"连接出现错误（{type(error).__name__}），请检查机器人配置和网络。", flush=True)
 
     print("正在连接企业微信；按 Ctrl+C 停止。", flush=True)
