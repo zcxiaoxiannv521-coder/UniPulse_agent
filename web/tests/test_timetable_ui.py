@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 from web.client import initial_workspace, ClientError
 from web.tests.test_timetable import preview
 
-APP = Path(__file__).resolve().parents[1]/"app.py"
+APP = Path(__file__).resolve().parents[1]/"tests"/"fixtures"/"workspace_app.py"
 
 
 def button(app,label):
@@ -130,7 +130,7 @@ def test_real_http_identity_switch_in_one_page_session(live_backend,monkeypatch)
     monkeypatch.setenv('UNIPULSE_API_BASE',a.base)
     monkeypatch.delenv('UNIPULSE_LOCAL_TEST',raising=False)
     monkeypatch.delenv('UNIPULSE_API_TOKEN',raising=False)
-    raw=(APP.parents[1]/'demo/timetable_samples/sample_2026_fall.doc').read_bytes()
+    raw=(Path(__file__).resolve().parents[2]/'demo/timetable_samples/sample_2026_fall.doc').read_bytes()
     file=Mock(size=len(raw))
     file.name='脱敏身份验收.doc'
     file.getvalue.return_value=raw

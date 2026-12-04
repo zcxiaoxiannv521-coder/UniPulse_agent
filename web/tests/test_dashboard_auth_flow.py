@@ -74,7 +74,7 @@ def test_logout_failure_still_clears_local_session():
     with patch.dict(os.environ, {"UNIPULSE_API_BASE": "http://127.0.0.1:8000"}), \
          patch("web.client.ApiClient.snapshot", return_value=_state()), \
          patch("web.client.ApiClient.logout", side_effect=ClientError("网络失败")):
-        app = AppTest.from_file(APP, default_timeout=45)
+        app = AppTest.from_file(APP.parent / "tests/fixtures/workspace_app.py", default_timeout=45)
         app.session_state["api_token"] = "st_valid"
         app.run()
         next(b for b in app.button if b.label == "退出登录").click().run()

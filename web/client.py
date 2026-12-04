@@ -33,7 +33,7 @@ def clear_access(session):
     private_keys = {"api_token", "timetable_import", "chat_history", "last_pending",
                     "expired_notice_version", "goal_select", "flash", "flash_error"}
     for key in list(session):
-        if key in private_keys or key.startswith("tt_"):
+        if key in private_keys or key.startswith(("tt_", "board_")):
             del session[key]
 
 
@@ -152,6 +152,16 @@ class DemoClient:
         for plan in self.state["plans"]:
             if plan["goal_id"] in goal_ids:
                 plan["status"] = "needs_adjustment"
+
+    def create_task(self, payload):
+        title = payload.get('title', '').strip()
+        if not title or len(title) > 120:
+            raise ClientError('请填写任务标题（不超过120字）。')
+        task = {'id': uuid4().hex, 'title': title, 'notes': payload.get('detail') or '',
+                'due_at': payload.get('due_at'), 'status': 'todo', 'goal_id': None,
+                'remaining_minutes': 0, 'actual_minutes': 0, 'included': True, 'version': 1}
+        self.state['tasks'].append(task)
+        return self._commit('新增任务', '已记下（仅本次演示）')
 
     def save_goal(self, payload, expected_version):
         self._check(expected_version)
@@ -344,7 +354,10 @@ class ApiClient:
             code = error.get("code") if isinstance(error, dict) else None
             server_message = error.get("message") if isinstance(error, dict) else None
 
-            if path == "/timetables/preview" and exc.code in {404, 405}:
+            if path == "/classes/delete" and exc.code in {404, 405} and not code:
+                code = "CLASS_DELETE_NOT_AVAILABLE"
+                message = "当前后端尚未提供课次删除接口，请联系 B 部署支持版本。"
+            elif path == "/timetables/preview" and exc.code in {404, 405}:
                 code = "TIMETABLE_NOT_AVAILABLE"
                 message = "当前后端尚未提供课表导入接口，暂不可用。请联系 B 部署支持版本。"
             elif code in {"VERSION_CONFLICT", "EXAM_VERSION_CONFLICT"}:
@@ -441,6 +454,23 @@ class ApiClient:
 
     def add_class(self, payload, expected_version):
         return self._request("POST", "/classes", {"payload": payload, "expected_version": expected_version})
+
+    def create_task(self, payload):
+        result = self._request('POST', '/tasks', payload)
+        task = result.get('task')
+        if not isinstance(task, dict) or not isinstance(task.get('id'), str) or not task['id']:
+            raise ClientError('新增任务结果未能核实，请先刷新任务列表核对。')
+        return result
+
+    def delete_classes(self, sessions):
+        ids = [s['id'] for s in sessions]
+        result = self._request("POST", "/classes/delete", {
+            "session_ids": ids, "expected_versions": {s['id']: s['version'] for s in sessions},
+        })
+        counts = [result.get(k) for k in ('deleted_count', 'already_deleted_count')]
+        if any(type(n) is not int or n < 0 for n in counts) or sum(counts) != len(ids):
+            raise ClientError("删除结果未能核实，请刷新课表核对后再操作。")
+        return result
 
     def preview_timetable(self, filename, data, first_week_monday):
         from web.timetable import validate_upload, validate_preview
