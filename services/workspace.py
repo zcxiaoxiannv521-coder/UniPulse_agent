@@ -217,7 +217,7 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
         session_rows = db.execute(
             """
             SELECT s.id, s.course_id, c.name AS course_name, c.teacher AS course_teacher,
-                   s.session_date, s.start_time, s.end_time, s.location, s.status
+                   s.session_date, s.start_time, s.end_time, s.location, s.status, s.version
             FROM class_sessions s
             JOIN courses c ON c.id = s.course_id AND c.user_id = s.user_id
             WHERE s.user_id = ? AND s.status <> 'cancelled'
@@ -328,6 +328,7 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
                 "end_at": end_at.isoformat() if end_at else None,
                 "location": session["location"] or "",
                 "teacher": session["course_teacher"] or "",
+                "version": int(session["version"]),
             }
         )
 

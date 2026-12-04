@@ -19,6 +19,7 @@ from web.view_model import agenda_for_day, plan_is_current
 from web.i18n import status_label, system_text, change_value
 from web.timetable import bind_session
 from web.timetable_ui import render_import
+from web.class_delete_ui import render_delete
 from web.settings import get_api_base, local_test_token
 from web.client import clear_access, accept_access_link
 from web.school_schedule import WEB_VERSION, week_grid
@@ -419,6 +420,7 @@ elif page == "课表":
     st.title("我的课表")
     st.caption("具体日期课表与当天安排，课程不会自动扩散为每周重复。")
     render_import(client)
+    render_delete(client, workspace["classes"])
     st.divider()
     st.subheader("按周查看课表")
     view_week = st.date_input("查看所在周", today, key="tt_view_week")

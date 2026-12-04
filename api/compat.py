@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, StrictStr
 
 from api import auth
 from services import auth_sessions, classes, goals, notices, preview, queries, scheduler, tasks, timetable, workspace
@@ -86,6 +86,8 @@ _STATUS_BY_CODE = {
     "INVALID_TIME": 422,
     "CROSS_DAY_NOT_SUPPORTED": 422,
     "CLASS_TIME_CONFLICT": 409,
+    "CLASS_NOT_FOUND": 404,
+    "CLASS_VERSION_CONFLICT": 409,
 }
 
 
@@ -154,6 +156,11 @@ class ClassAddRequest(BaseModel):
 
     payload: dict = Field(description="course / location / start_at / end_at")
     expected_version: int | None = Field(default=None, description="工作台版本，仅记录")
+
+
+class ClassDeleteRequest(BaseModel):
+    session_ids: list[StrictStr] = Field(min_length=1, max_length=classes.MAX_DELETE_SESSIONS)
+    expected_versions: dict[str, StrictInt] = Field(description="每个待删除课次在工作台中的 version")
 
 
 class TaskProgressPayload(BaseModel):
@@ -351,6 +358,18 @@ def add_class_route(
     """录入一次具体日期的上课记录（课程档案按名称复用）。"""
     try:
         result = classes.add_class(identity.user_id, payload.payload)
+    except ClassError as exc:
+        return _error_response(exc)
+    return _ok(result)
+
+
+@router.post("/classes/delete", summary="删除当前用户确认的指定课次（原子软删除）")
+def delete_classes_route(
+    payload: ClassDeleteRequest,
+    identity: auth.Identity = Depends(auth.require_identity),
+) -> dict:
+    try:
+        result = classes.delete_classes(identity.user_id, payload.session_ids, payload.expected_versions)
     except ClassError as exc:
         return _error_response(exc)
     return _ok(result)

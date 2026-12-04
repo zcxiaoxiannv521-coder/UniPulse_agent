@@ -27,6 +27,7 @@ MAX_LOCATION_LENGTH = 120
 MAX_DURATION_MINUTES = 12 * 60
 MIN_YEAR = 2000
 MAX_YEAR = 2100
+MAX_DELETE_SESSIONS = 5000
 
 
 class ClassError(Exception):
@@ -36,6 +37,35 @@ class ClassError(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+def delete_classes(user_id, session_ids, expected_versions, *, conn=None):
+    """原子取消页面确认过的课次；保留课程档案、历史和导入回执。"""
+    if (not isinstance(session_ids, list) or not 1 <= len(session_ids) <= MAX_DELETE_SESSIONS
+            or any(not isinstance(s, str) or not s.strip() for s in session_ids)
+            or len(set(session_ids)) != len(session_ids)
+            or not isinstance(expected_versions, dict)
+            or set(expected_versions) != set(session_ids)
+            or any(type(v) is not int or v < 1 for v in expected_versions.values())):
+        raise ClassError("INVALID_ARGUMENT", "请选择有效课次并刷新后确认删除。")
+    with _connection(conn) as db:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = {r['id']: r for r in db.execute(
+                "SELECT id, status, version FROM class_sessions WHERE user_id = ?", (user_id,)
+            )}
+            if any(s not in rows for s in session_ids):
+                raise ClassError("CLASS_NOT_FOUND", "课次不存在或不属于当前账号，本次未删除。")
+            pending = [s for s in session_ids if rows[s]['status'] != 'cancelled']
+            if any(rows[s]['version'] != expected_versions[s] for s in pending):
+                raise ClassError("CLASS_VERSION_CONFLICT", "课次已变化，请刷新课表并重新确认删除。")
+            db.executemany(
+                "UPDATE class_sessions SET status = 'cancelled', version = version + 1, "
+                "updated_at = ? WHERE id = ? AND user_id = ?",
+                [(clock.get_now().isoformat(), s, user_id) for s in pending],
+            )
+    return {"deleted_count": len(pending), "already_deleted_count": len(session_ids) - len(pending),
+            "message": f"已删除 {len(pending)} 个课次。历史记录保留，已有学习计划未自动重排。"}
 
 
 def _parse_time(value, field: str) -> datetime:

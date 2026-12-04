@@ -344,7 +344,10 @@ class ApiClient:
             code = error.get("code") if isinstance(error, dict) else None
             server_message = error.get("message") if isinstance(error, dict) else None
 
-            if path == "/timetables/preview" and exc.code in {404, 405}:
+            if path == "/classes/delete" and exc.code in {404, 405} and not code:
+                code = "CLASS_DELETE_NOT_AVAILABLE"
+                message = "当前后端尚未提供课次删除接口，请联系 B 部署支持版本。"
+            elif path == "/timetables/preview" and exc.code in {404, 405}:
                 code = "TIMETABLE_NOT_AVAILABLE"
                 message = "当前后端尚未提供课表导入接口，暂不可用。请联系 B 部署支持版本。"
             elif code in {"VERSION_CONFLICT", "EXAM_VERSION_CONFLICT"}:
@@ -441,6 +444,16 @@ class ApiClient:
 
     def add_class(self, payload, expected_version):
         return self._request("POST", "/classes", {"payload": payload, "expected_version": expected_version})
+
+    def delete_classes(self, sessions):
+        ids = [s['id'] for s in sessions]
+        result = self._request("POST", "/classes/delete", {
+            "session_ids": ids, "expected_versions": {s['id']: s['version'] for s in sessions},
+        })
+        counts = [result.get(k) for k in ('deleted_count', 'already_deleted_count')]
+        if any(type(n) is not int or n < 0 for n in counts) or sum(counts) != len(ids):
+            raise ClientError("删除结果未能核实，请刷新课表核对后再操作。")
+        return result
 
     def preview_timetable(self, filename, data, first_week_monday):
         from web.timetable import validate_upload, validate_preview
