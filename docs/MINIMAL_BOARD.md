@@ -1,0 +1,47 @@
+# UniPulse 米橙色单页看板
+
+分支 `feat/minimal-campus-board`，基于课次删除提交 `b0256ef`。
+
+## 当前网页
+
+仍由 `web/app.py` 启动，沿用 Streamlit 与现有 B HTTP API。
+米黄色网格背景、橙色点缀、黑色文字；电脑左侧周课表、右侧全部个人任务。
+保留学校 11 节课时间，不改课程数据。手机上下排列，课表在面板内横向滚动。
+
+页面只有切周按钮和任务完成复选框，没有侧栏、多页导航、统计、导入、删除、
+聊天、添加任务或管理入口。B 的既有能力和已实现的删除接口仍保留，不删除业务数据。
+
+勾选任务通过既有 progress 接口标记完成，保留当前累计用时；失败时重读 B 并恢复
+真实勾选状态，不回退 Demo。不使用模型推断完成度。正式模式继续使用企微登录链接，
+无凭据不读工作台，401 清理私有状态，403 保留当前身份。日期沿用 B generated_at。
+
+旧多页页面仅保存在 `web/tests/fixtures/workspace_app.py` 中作为原有组件的测试夹具，
+主入口不导入、也没有链接指向它。旧组件测试针对夹具运行；新页面由
+`web/tests/test_minimal_board.py` 验证，包含真实本机 HTTP 完成任务和账号隔离。
+
+## 本地预览
+
+在仓库根目录运行：
+
+```powershell
+& 'D:\品言\agent比赛\unipulse\.venv\Scripts\python.exe' -m streamlit run web/app.py
+```
+
+未配置 UNIPULSE_API_BASE 时仍沿用原项目的显式演示模式。要读正式数据，C 的
+UNIPULSE_API_BASE 继续配置同一个 B HTTPS 地址，并从企微获取个人登录链接。
+本分支不包含 .env 或用户数据，未修改 A 机器人或 B 接口。
+
+## 2026-12-04 验证
+
+- Windows 完整回归：566 passed，7 subtests passed，105.04 秒。
+- 后续任务提示与会话清理补测：新页面及客户端 34 passed，3 subtests passed。
+- 完整回归沿用 `--ignore=tests/test_standalone.py`，该独立启动器依赖 Unix fcntl。
+- 浏览器检查：1440px 左右双栏且底部对齐；390px 上下排列，整页无横向溢出。
+- 未执行线上课程或任务写入，未部署 Render/Streamlit。
+
+测试命令：
+
+```powershell
+& 'D:\品言\agent比赛\unipulse\.venv\Scripts\python.exe' -m pytest tests web/tests --ignore=tests/test_standalone.py -q
+& 'D:\品言\agent比赛\unipulse\.venv\Scripts\python.exe' -m pytest web/tests/test_minimal_board.py web/tests/test_client.py -q
+```

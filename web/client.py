@@ -33,7 +33,7 @@ def clear_access(session):
     private_keys = {"api_token", "timetable_import", "chat_history", "last_pending",
                     "expired_notice_version", "goal_select", "flash", "flash_error"}
     for key in list(session):
-        if key in private_keys or key.startswith("tt_"):
+        if key in private_keys or key.startswith(("tt_", "board_")):
             del session[key]
 
 

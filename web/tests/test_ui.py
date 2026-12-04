@@ -8,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 
 from web.client import initial_workspace
 
-APP = Path(__file__).resolve().parents[1] / 'app.py'
+APP = Path(__file__).resolve().parents[1] / 'tests' / 'fixtures' / 'workspace_app.py'
 
 
 class PageTests(unittest.TestCase):

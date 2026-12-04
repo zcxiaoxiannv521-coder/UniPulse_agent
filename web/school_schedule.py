@@ -60,7 +60,7 @@ def week_grid(classes, monday, today):
     rows = []
     for i, (start, end) in enumerate(PERIODS):
         css = ' class="period-break"' if i in (2, 4, 6, 8) else ''
-        label = f'<th scope="row" class="slot">第{i+1}节<small>{start}<br>— {end}</small></th>'
+        label = f'<th scope="row" class="slot">第{i+1}节<small>{start}—{end}</small></th>'
         row = ''.join(cells.get(i, '<td><span class="empty">—</span></td>') for cells in daily_cells)
         rows.append(f'<tr{css}>{label}{row}</tr>')
     if any(extras):
