@@ -96,6 +96,33 @@ class BackendClient:
         raise BackendError(str(code), message, status=response.status_code,
                            uncertain=method != 'GET' and path != '/agent/identity' and response.status_code >= 500)
 
+    def claim_reminders(self, limit=20):
+        """Agent Worker：领取到期提醒；不依赖用户 Token。"""
+        data = self._send(
+            'POST', '/reminders/claim',
+            headers={'X-Agent-Secret': self._secret},
+            payload={'limit': int(limit)},
+        )
+        rows = data.get('reminders') if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise BackendError('BAD_RESPONSE', 'B 返回的提醒列表不完整。')
+        return rows
+
+    def report_reminder_result(self, reminder_id, claim_token, status, *,
+                               error_message=None, sent_at=None):
+        """Agent Worker：回报企微发送结果；不依赖用户 Token。"""
+        if status not in {'success', 'failed'}:
+            raise BackendError('BAD_ARGUMENT', '提醒回报状态只能是 success 或 failed。')
+        payload = {'claim_token': claim_token, 'status': status}
+        if error_message:
+            payload['error_message'] = str(error_message)[:500]
+        if sent_at:
+            payload['sent_at'] = sent_at
+        return self._send(
+            'POST', '/reminders/' + quote(str(reminder_id), safe='') + '/result',
+            headers={'X-Agent-Secret': self._secret}, payload=payload,
+        )
+
     def identity(self, scope, *, rejected_token=None):
         key = self.scope_key(scope)
         with self._guard:
