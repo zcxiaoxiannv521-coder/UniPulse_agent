@@ -51,6 +51,11 @@ h1,h2,h3,p{color:var(--ink)}
 [data-testid="stDialog"] [data-testid="stDateInputField"],[data-testid="stDialog"] [data-testid="stTextInputRootElement"],[data-testid="stDialog"] [data-testid="stTimeInputTimeDisplay"]{background:#fffdf7!important;color:#392d21;border:1px solid #ddcfb8!important;border-radius:13px;min-height:62px;height:62px;box-shadow:none;align-items:center}
 [data-testid="stDialog"] [data-testid="stDateInputField"],[data-testid="stDialog"] [data-testid="stTimeInputTimeDisplay"]{padding:0 14px;font-size:16px}
 [data-testid="stDialog"] [data-testid="stDateInputField"]:focus-within,[data-testid="stDialog"] [data-testid="stTextInputRootElement"]:focus-within,[data-testid="stDialog"] [data-testid="stTimeInputTimeDisplay"]:focus-within{border-color:#cf5428!important;box-shadow:0 0 0 2px #cf54281c}
+/* Only replace empty React Aria segments; entered hours/minutes remain native. */
+[data-testid="stDialog"] [data-testid="stTimeInputTimeDisplay"] [role="spinbutton"][data-placeholder="true"]{font-size:0;display:inline-block;min-width:20px;text-align:center}
+[data-testid="stDialog"] [data-testid="stTimeInputTimeDisplay"] [role="spinbutton"][data-placeholder="true"]::after{content:"--";font-size:16px;color:#7d7569}
+[data-testid="stDialog"] [data-testid="stTimeInputTimeDisplay"]{padding-right:46px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%237b624d' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l4 2'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 14px center!important;background-size:22px 22px!important}
+[data-testid="stDialog"] [data-testid="stDateInputField"] button svg{width:22px;height:22px;color:#7b624d}
 [data-testid="stDialog"] input{color:#392d21;font-size:16px;background:transparent;padding:16px}
 [data-testid="stDialog"] [data-testid="stFormSubmitButton"] button{background:#cf5428;color:#fff9ef;min-height:58px;border:0;border-radius:13px;margin-top:8px;width:100%;font-size:18px;font-weight:700}
 [data-testid="stDialog"] [data-testid="stFormSubmitButton"] button p{color:#fff9ef;font-size:18px;font-weight:700}
