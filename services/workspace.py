@@ -279,7 +279,9 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
 
         reminder_rows = db.execute(
             """
-            SELECT r.id, r.remind_at, r.status, pi.plan_id
+            SELECT r.id, r.remind_at, r.status, r.reminder_type, r.title,
+                   r.content, r.related_object_id, r.attempts, r.next_retry_at,
+                   r.sent_at, pi.plan_id
             FROM reminders r
             LEFT JOIN plan_items pi ON pi.id = r.plan_item_id
             WHERE r.user_id = ?
@@ -476,6 +478,13 @@ def build_workspace(user_id: str, *, conn: sqlite3.Connection | None = None) -> 
                 "event_id": "",     # 没有直接字段；C 要求 str，用空串
                 "at": _normalize_time(row["remind_at"]),
                 "status": row["status"],
+                "reminder_type": row["reminder_type"] or "plan_item",
+                "title": row["title"] or "",
+                "content": row["content"] or "",
+                "related_object_id": row["related_object_id"] or "",
+                "attempts": int(row["attempts"] or 0),
+                "next_retry_at": _normalize_time(row["next_retry_at"]) if row["next_retry_at"] else None,
+                "sent_at": _normalize_time(row["sent_at"]) if row["sent_at"] else None,
             }
         )
 

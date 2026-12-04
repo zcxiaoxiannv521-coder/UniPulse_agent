@@ -35,7 +35,7 @@ from typing import Iterator
 
 from database.connection import get_connection
 from services import clock, notices
-from services import scheduler
+from services import reminders, scheduler
 
 ENV_PREVIEW_TTL = "UNIPULSE_PREVIEW_TTL_MINUTES"
 DEFAULT_TTL_MINUTES = 30
@@ -944,15 +944,7 @@ def _insert_plan_items(
 
 def _cancel_reminders(db: sqlite3.Connection, user_id: str, plan_id: str) -> int:
     """只失效"属于将被替换的那份计划"的待发提醒，别的计划不动。"""
-    cursor = db.execute(
-        """
-        UPDATE reminders SET status = 'cancelled'
-        WHERE user_id = ? AND status IN ('queued', 'failed')
-          AND plan_item_id IN (SELECT id FROM plan_items WHERE plan_id = ?)
-        """,
-        (user_id, plan_id),
-    )
-    return cursor.rowcount or 0
+    return reminders.cancel_plan_reminders(db, user_id, plan_id)
 
 
 def _mark_confirmed(
@@ -1144,6 +1136,7 @@ def confirm_preview(
                 schedule_items=schedule_items,
                 protected_items=protected_items,
             )
+            reminders.create_plan_item_reminders(db, user_id, new_plan_id)
             reminders_cancelled = (
                 _cancel_reminders(db, user_id, row["base_plan_id"])
                 if row["base_plan_id"]

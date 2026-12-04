@@ -16,6 +16,7 @@ def main():
         from conversation_store import ConversationStore, conversation_scope
         from task_store import TaskStore, TaskValidationError
         from backend_task_store import create_task_store
+        from reminder_worker import ReminderWorker, worker_enabled
         from agent_tools import AgentHarness, AgentReply
         from timetable_import import TimetableImporter
         from wechat_files import SafeSDKLogger, handle_timetable_file
@@ -58,6 +59,7 @@ def main():
         tasks = create_task_store(Path(__file__).parent / "data" / "tasks.sqlite3", bot_id)
         agent = AgentHarness(tasks, runtime=runtime)
         timetable = TimetableImporter(tasks)
+        reminder_worker = ReminderWorker(tasks.client, client.send_message) if worker_enabled() else None
     except (OSError, sqlite3.Error):
         raise SystemExit("无法打开本地数据，请检查 unipulse/data 文件夹的读写权限。")
     except ValueError as error:
@@ -69,7 +71,17 @@ def main():
         authenticated = True
         print(f"企微认证成功！当前模型：{model_config.name} / {model_config.model}。", flush=True)
         print(f"Agent 运行方式：{runtime_name}", flush=True)
-        print("任务数据：B 正式 HTTP API；主动提醒本轮未启用。", flush=True)
+        print("任务数据：B 正式 HTTP API。", flush=True)
+        if reminder_worker is not None:
+            started = reminder_worker.start()
+            print(
+                "主动提醒 Worker：已启动（每 {} 秒领取一次，批量 {}）。".format(
+                    reminder_worker.poll_interval, reminder_worker.claim_limit
+                ) if started else "主动提醒 Worker：已在运行。",
+                flush=True,
+            )
+        else:
+            print("主动提醒 Worker：已关闭（UNIPULSE_REMINDER_WORKER_ENABLED）。", flush=True)
         if model_config.provider == "deepseek":
             print("DeepSeek API 按用量计费；已关闭思考模式，保留对话记忆和业务工具。", flush=True)
 
@@ -131,8 +143,12 @@ def main():
                 reply = memory.get_reply(scope, message_id)
                 result = None
                 if reply is None:
-                    reminder_reply = "正式 HTTP 接入本轮未启用主动提醒，任务和进度仍可正常操作。" if text.strip() in {"提醒状态","提醒设置","开启提醒","关闭提醒"} else None
-                    if reminder_reply is not None:
+                    if text.strip() in {"提醒状态", "提醒设置", "开启提醒", "关闭提醒"}:
+                        reminder_reply = (
+                            "主动提醒 Worker 已启用；到期提醒会按 B 的记录发送到你的企微。"
+                            if reminder_worker is not None
+                            else "主动提醒 Worker 当前未启用；任务和进度仍可正常操作。"
+                        )
                         memory.save_turn(scope, message_id, text, reminder_reply)
                         await client.reply_stream(frame, stream_id, reminder_reply, True)
                         return
@@ -201,6 +217,10 @@ def main():
         client.run()
     except KeyboardInterrupt:
         print("测试程序已停止。")
+    finally:
+        if reminder_worker is not None:
+            reminder_worker.request_stop()
+        tasks.client.close()
 
 
 if __name__ == "__main__":

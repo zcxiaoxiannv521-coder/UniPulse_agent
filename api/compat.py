@@ -17,18 +17,24 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt, StrictStr
 
 from api import auth
-from services import auth_sessions, classes, goals, notices, preview, queries, scheduler, tasks, timetable, workspace
+from services import (
+    auth_sessions, classes, goals, notices, preview, queries, reminders,
+    scheduler, tasks, timetable, workspace,
+)
 from services.notices import NoticeError
 from services.classes import ClassError
 from services.goals import GoalError
 from services.tasks import TaskError
 from services.timetable import TimetableError
 from services.preview import PreviewError
+from services.reminders import ReminderError
 
 router = APIRouter(prefix="/v1", tags=["C 兼容接口"])
 
@@ -88,6 +94,13 @@ _STATUS_BY_CODE = {
     "CLASS_TIME_CONFLICT": 409,
     "CLASS_NOT_FOUND": 404,
     "CLASS_VERSION_CONFLICT": 409,
+    "REMINDER_NOT_FOUND": 404,
+    "INVALID_CLAIM": 409,
+    "CLAIM_EXPIRED": 409,
+    "REMINDER_ALREADY_SENT": 409,
+    "INVALID_REMINDER_STATE": 409,
+    "INVALID_REMINDER_STATUS": 422,
+    "INVALID_SENT_AT": 422,
 }
 
 
@@ -104,9 +117,26 @@ def _error_response(exc: Exception) -> JSONResponse:
         return _fail(_STATUS_BY_CODE.get(exc.code, 422), exc.code, exc.message)
     if isinstance(exc, ClassError):
         return _fail(_STATUS_BY_CODE.get(exc.code, 422), exc.code, exc.message)
+    if isinstance(exc, ReminderError):
+        return _fail(_STATUS_BY_CODE.get(exc.code, 422), exc.code, exc.message)
     if isinstance(exc, scheduler.SchedulerError):
         return _fail(_STATUS_BY_CODE.get(exc.code, 422), exc.code, exc.message)
     raise exc
+
+
+class ReminderClaimRequest(BaseModel):
+    """A 后台 Worker 领取到期提醒；limit 可选。"""
+
+    limit: int = Field(default=20, ge=1, le=50, description="本批最多领取条数")
+
+
+class ReminderResultRequest(BaseModel):
+    """A 回报企微发送结果；reminder_id 在 URL 中。"""
+
+    claim_token: str = Field(min_length=8, max_length=200)
+    status: Literal["success", "failed"]
+    error_message: str | None = Field(default=None, max_length=500)
+    sent_at: str | None = Field(default=None, description="ISO 8601；成功时填写")
 
 
 class PreviewCreateRequest(BaseModel):
@@ -405,6 +435,54 @@ def agent_identity_route(
         return _fail(503, "TOKEN_SECRET_NOT_CONFIGURED", str(exc))
 
     return _ok({"user_id": user["id"], "token": token, "expires_in": expires_in})
+
+
+def _agent_auth_error(exc: auth.AgentAuthError) -> JSONResponse:
+    status = 503 if exc.code == "AGENT_SECRET_NOT_CONFIGURED" else 401
+    return _fail(status, exc.code, exc.message)
+
+
+@router.post("/reminders/claim", summary="A Worker 领取到期提醒", response_model=None)
+def claim_reminders_route(
+    payload: ReminderClaimRequest | None = None,
+    x_agent_secret: str | None = Header(default=None, alias="X-Agent-Secret"),
+) -> dict | JSONResponse:
+    """A 的后台 Worker 统一轮询；用户范围由 B 根据有效期和业务状态决定。"""
+    try:
+        auth.verify_agent_secret(x_agent_secret)
+    except auth.AgentAuthError as exc:
+        return _agent_auth_error(exc)
+    try:
+        items = reminders.claim_due(limit=payload.limit if payload else None)
+    except Exception:
+        # 不把数据库/内部堆栈暴露给 Worker；真实错误留给服务日志。
+        return _fail(500, "REMINDER_CLAIM_FAILED", "领取提醒失败，请稍后重试。")
+    return _ok({"reminders": items, "count": len(items)})
+
+
+@router.post("/reminders/{reminder_id}/result", summary="A 回报提醒发送结果", response_model=None)
+def report_reminder_result_route(
+    reminder_id: str,
+    payload: ReminderResultRequest,
+    x_agent_secret: str | None = Header(default=None, alias="X-Agent-Secret"),
+) -> dict | JSONResponse:
+    try:
+        auth.verify_agent_secret(x_agent_secret)
+    except auth.AgentAuthError as exc:
+        return _agent_auth_error(exc)
+    try:
+        result = reminders.report_result(
+            reminder_id,
+            claim_token=payload.claim_token,
+            status=payload.status,
+            error_message=payload.error_message,
+            sent_at=payload.sent_at,
+        )
+    except ReminderError as exc:
+        return _error_response(exc)
+    except Exception:
+        return _fail(500, "REMINDER_RESULT_FAILED", "回报提醒结果失败，请稍后重试。")
+    return _ok(result)
 
 
 @router.post("/tasks", summary="创建任务")

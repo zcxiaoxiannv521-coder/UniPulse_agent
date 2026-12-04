@@ -218,15 +218,26 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 -- 提醒队列：计划变化时同步失效旧提醒
 CREATE TABLE IF NOT EXISTS reminders (
-    id           TEXT PRIMARY KEY,
-    user_id      TEXT NOT NULL,
-    plan_item_id TEXT,
-    remind_at    TEXT NOT NULL,
-    status       TEXT NOT NULL DEFAULT 'queued'
-                 CHECK (status IN ('queued', 'sent', 'failed', 'cancelled')),
-    attempts     INTEGER NOT NULL DEFAULT 0,
-    last_error   TEXT,
-    created_at   TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    id              TEXT PRIMARY KEY,
+    user_id         TEXT NOT NULL,
+    plan_item_id    TEXT,
+    remind_at       TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'queued'
+                    CHECK (status IN ('queued', 'sent', 'failed', 'cancelled')),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    reminder_type   TEXT NOT NULL DEFAULT 'plan_item'
+                    CHECK (reminder_type IN ('task', 'plan_item', 'exam')),
+    title           TEXT,
+    content         TEXT,
+    source_key      TEXT,
+    related_object_id TEXT,
+    claim_token     TEXT,
+    claimed_at      TEXT,
+    lease_expires_at TEXT,
+    sent_at         TEXT,
+    next_retry_at   TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (plan_item_id) REFERENCES plan_items(id) ON DELETE CASCADE
 );
