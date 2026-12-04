@@ -1,5 +1,5 @@
 """UniPulse 单页：课表与待办，正式数据始终来自 B。"""
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from html import escape
 from pathlib import Path
@@ -14,6 +14,7 @@ import streamlit as st
 from web.client import ClientError, TZ, accept_access_link, clear_access, make_client, parse_time, week_bounds, workspace_now
 from web.school_schedule import week_grid
 from web.settings import get_api_base, local_test_token
+from web.timetable_ui import render_import
 
 st.set_page_config(page_title='UniPulse · 我的校园', page_icon='🟠', layout='wide', initial_sidebar_state='collapsed')
 st.html('<style>' + Path(__file__).with_name('board_style.css').read_text(encoding='utf-8') + '</style>')
@@ -38,6 +39,35 @@ def this_week():
     st.session_state['board_week_offset'] = 0
 
 
+def toggle_panel(key):
+    st.session_state[key] = not st.session_state.get(key, False)
+
+
+def task_form(client):
+    with st.form('board_new_task'):
+        title = st.text_input('任务标题', max_chars=120)
+        notes = st.text_area('备注（可选）', max_chars=2000)
+        due = st.date_input('截止日期（可选）', value=None, format='YYYY-MM-DD')
+        due_time = st.time_input('截止时间', value=time(18))
+        if st.form_submit_button('保存任务', type='primary'):
+            if not title.strip():
+                st.error('请填写任务标题。')
+                return
+            payload = {'title': title.strip(), 'detail': notes.strip() or None, 'source': 'manual'}
+            if due is not None:
+                payload['due_at'] = datetime.combine(due, due_time, TZ).isoformat()
+            try:
+                client.create_task(payload)
+            except ClientError as exc:
+                st.error(str(exc))
+                if exc.status is None or exc.status >= 500:
+                    st.warning('保存结果尚未确认，请先刷新核对任务列表，不要重复提交。')
+            else:
+                st.session_state['board_task_form'] = False
+                st.session_state['board_success'] = '已记下（仅本次演示）' if client.is_demo else '已记下'
+                st.rerun()
+
+
 def render_task(task, client, version, scope, now):
     done = task['status'] == 'done'
     key = 'board_done_' + sha256((scope + '|' + task['id']).encode()).hexdigest()
@@ -46,9 +76,15 @@ def render_task(task, client, version, scope, now):
         st.checkbox(task['title'], key=key, disabled=done,
                     on_change=complete_task, args=(client, task, version))
         if task.get('due_at'):
-            due = parse_time(task['due_at']).astimezone(TZ)
-            deadline = due.strftime('%m月%d日 %H:%M') + ' 截止'
-            if due < now and not done:
+            if len(task['due_at']) == 10:
+                due = date.fromisoformat(task['due_at'])
+                deadline = due.strftime('%m月%d日') + ' 截止'
+                overdue = due < now.date()
+            else:
+                due = parse_time(task['due_at']).astimezone(TZ)
+                deadline = due.strftime('%m月%d日 %H:%M') + ' 截止'
+                overdue = due < now
+            if overdue and not done:
                 deadline = '已逾期 · ' + deadline
         else:
             deadline = '未设截止时间'
@@ -57,8 +93,9 @@ def render_task(task, client, version, scope, now):
         elif task['status'] == 'doing':
             deadline = '进行中 · ' + deadline
         st.caption(deadline)
-        if task.get('notes'):
-            st.caption(task['notes'])
+        notes = task.get('notes') or task.get('detail')
+        if notes:
+            st.caption(notes)
 
 
 api_mode = bool(get_api_base())
@@ -107,26 +144,43 @@ if 'board_error' in st.session_state:
     st.error(st.session_state.pop('board_error'))
 
 today = now.date()
+import_day = st.session_state.pop('tt_view_week', None)
+if import_day is not None:
+    st.session_state['board_week_offset'] = (week_bounds(import_day)[0] - week_bounds(today)[0]).days // 7
 monday = week_bounds(today)[0] + timedelta(weeks=st.session_state.get('board_week_offset', 0))
 sunday = monday + timedelta(days=6)
 with st.container(key='board-layout'):
     left, right = st.columns([2.2, 1], gap='medium')
     with left, st.container(key='schedule-panel'):
-        st.markdown('<div class="panel-heading"><span class="eyebrow">WEEKLY SCHEDULE</span><h2>我的课表</h2></div>', unsafe_allow_html=True)
-        label, prev, current, nxt = st.columns([4, 1, 1, 1], vertical_alignment='center')
-        with label:
-            st.markdown(f'<div class="week-label">{monday:%Y年%m月%d日} — {sunday:%m月%d日}</div>', unsafe_allow_html=True)
-        with prev:
-            st.button('上周', on_click=move_week, args=(-1,), width='stretch')
-        with current:
-            st.button('本周', on_click=this_week, width='stretch')
-        with nxt:
-            st.button('下周', on_click=move_week, args=(1,), width='stretch')
+        with st.container(key='schedule-heading'):
+            heading, add = st.columns([9, 1], vertical_alignment='center')
+            heading.markdown('<div class="panel-heading"><span class="eyebrow">WEEKLY SCHEDULE</span><h2>我的课表</h2></div>', unsafe_allow_html=True)
+            add.button('＋', key='board_upload_plus', help='上传课表', width='stretch', on_click=toggle_panel, args=('board_upload_form',))
+        if st.session_state.get('board_upload_form'):
+            if client.is_demo:
+                st.info('当前是演示预览，仅展示页面样式。正式上传需要连接 B，并从企微登录你的个人看板。')
+            else:
+                render_import(client)
+        with st.container(key='week-controls'):
+            label, prev, current, nxt = st.columns([4, 1, 1, 1], vertical_alignment='center')
+            with label:
+                st.markdown(f'<div class="week-label">{monday:%Y年%m月%d日} — {sunday:%m月%d日}</div>', unsafe_allow_html=True)
+            with prev:
+                st.button('上周', on_click=move_week, args=(-1,), width='stretch')
+            with current:
+                st.button('本周', on_click=this_week, width='stretch')
+            with nxt:
+                st.button('下周', on_click=move_week, args=(1,), width='stretch')
         st.markdown(week_grid(workspace['classes'], monday, today), unsafe_allow_html=True)
     with right, st.container(key='tasks-panel'):
         active = [t for t in workspace['tasks'] if t['status'] != 'done']
         finished = [t for t in workspace['tasks'] if t['status'] == 'done']
-        st.markdown(f'<div class="panel-heading"><span class="eyebrow">TO-DO LIST</span><h2>我的待办 <span class="task-count">{len(active)}</span></h2></div>', unsafe_allow_html=True)
+        with st.container(key='task-heading'):
+            heading, add = st.columns([9, 1], vertical_alignment='center')
+            heading.markdown(f'<div class="panel-heading"><span class="eyebrow">TO-DO LIST</span><h2>我的待办 <span class="task-count">{len(active)}</span></h2></div>', unsafe_allow_html=True)
+            add.button('＋', key='board_task_plus', help='添加待办', width='stretch', on_click=toggle_panel, args=('board_task_form',))
+        if st.session_state.get('board_task_form'):
+            task_form(client)
         if not active:
             st.markdown('<div class="tasks-empty"><span>✓</span><p>暂无未完成任务</p></div>', unsafe_allow_html=True)
         for task in active:

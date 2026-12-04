@@ -322,6 +322,7 @@ _DASHBOARD_ROUTES = {
     ("GET", re.compile(r"^/v1/workspace$")),
     ("POST", re.compile(r"^/v1/goals$")),
     ("POST", re.compile(r"^/v1/classes$")),
+    ("POST", re.compile(r"^/v1/tasks$")),
     ("POST", re.compile(r"^/v1/classes/delete$")),
     ("POST", re.compile(r"^/v1/notices$")),
     ("POST", re.compile(r"^/v1/previews$")),

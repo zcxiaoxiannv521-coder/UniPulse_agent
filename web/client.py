@@ -153,6 +153,16 @@ class DemoClient:
             if plan["goal_id"] in goal_ids:
                 plan["status"] = "needs_adjustment"
 
+    def create_task(self, payload):
+        title = payload.get('title', '').strip()
+        if not title or len(title) > 120:
+            raise ClientError('请填写任务标题（不超过120字）。')
+        task = {'id': uuid4().hex, 'title': title, 'notes': payload.get('detail') or '',
+                'due_at': payload.get('due_at'), 'status': 'todo', 'goal_id': None,
+                'remaining_minutes': 0, 'actual_minutes': 0, 'included': True, 'version': 1}
+        self.state['tasks'].append(task)
+        return self._commit('新增任务', '已记下（仅本次演示）')
+
     def save_goal(self, payload, expected_version):
         self._check(expected_version)
         if not payload["title"].strip() or not payload["scope"].strip():
@@ -444,6 +454,13 @@ class ApiClient:
 
     def add_class(self, payload, expected_version):
         return self._request("POST", "/classes", {"payload": payload, "expected_version": expected_version})
+
+    def create_task(self, payload):
+        result = self._request('POST', '/tasks', payload)
+        task = result.get('task')
+        if not isinstance(task, dict) or not isinstance(task.get('id'), str) or not task['id']:
+            raise ClientError('新增任务结果未能核实，请先刷新任务列表核对。')
+        return result
 
     def delete_classes(self, sessions):
         ids = [s['id'] for s in sessions]

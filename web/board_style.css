@@ -8,6 +8,7 @@ h1,h2,h3,p{color:var(--ink)}
 .wordmark{display:flex;align-items:center;gap:12px;font-size:24px;font-weight:750;letter-spacing:-.5px}.pulse-mark{color:var(--orange);font-size:42px;line-height:1;font-weight:700}
 .mast-divider{color:#baa98c;font-size:22px;font-weight:400;margin:0 7px}.mast-label{font-size:16px;letter-spacing:.5px;font-weight:500}.profile-name{font-size:14px;color:var(--muted)}
 .board-intro{margin-bottom:2rem}.eyebrow{color:#a74625;font-size:12px;letter-spacing:2px;font-weight:750}
+.board-intro a[href*="#"],.st-key-board-layout a[href*="#"]{display:none!important}
 .board-intro h1{color:var(--ink)!important;font-size:clamp(26px,2.5vw,40px)!important;line-height:1.35;letter-spacing:-1px;font-weight:750;padding:9px 0 0;margin:0}.board-intro h1 .title-dot{color:var(--orange)}
 .st-key-schedule-panel,.st-key-tasks-panel{background:var(--panel);border:1px solid #d5c9b5;border-radius:20px;padding:26px 24px 22px;box-shadow:0 2px 0 #fff7 inset;min-height:790px}
 .panel-heading{margin-bottom:16px}.panel-heading h2{font-size:25px!important;font-weight:750;letter-spacing:-.6px;line-height:1.3;padding:7px 0 0;margin:0}
@@ -33,5 +34,12 @@ h1,h2,h3,p{color:var(--ink)}
 .st-key-board-layout [data-testid="stHorizontalBlock"]:has(.st-key-schedule-panel){align-items:stretch}
 .st-key-board-layout [data-testid="stColumn"]:has(.st-key-tasks-panel)>div,.st-key-board-layout [data-testid="stColumn"]:has(.st-key-tasks-panel)>div>div,.st-key-tasks-panel{height:100%}
 @media(max-width:1100px){.st-key-board-layout [data-testid="stHorizontalBlock"]:has(.st-key-schedule-panel){flex-wrap:wrap}.st-key-board-layout [data-testid="stHorizontalBlock"]:has(.st-key-schedule-panel)>[data-testid="stColumn"]{width:100%;flex:1 1 100%}.st-key-schedule-panel,.st-key-tasks-panel{min-height:0}.block-container{padding:1.5rem}}
-@media(max-width:600px){.block-container{padding:1rem}.board-mast{margin-bottom:1.5rem}.wordmark{font-size:21px;gap:7px}.mast-label{font-size:14px}.mast-divider{margin:0 2px}.profile-name{font-size:13px}.st-key-schedule-panel,.st-key-tasks-panel{padding:20px 14px;border-radius:15px}.board-intro{margin-bottom:1.5rem}.week-label{font-size:14px}.st-key-schedule-panel [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:5px}.st-key-schedule-panel [data-testid="stColumn"]{min-width:0!important;flex:1 1 25%}.st-key-schedule-panel [data-testid="stColumn"]:first-child{width:100%;flex:1 1 100%}.panel-heading h2{font-size:23px!important}}
-@media(max-width:600px){.st-key-schedule-panel [data-testid="stColumn"]:first-child{min-height:32px;margin-bottom:8px}.week-label{line-height:1.6}}
+@media(max-width:600px){.block-container{padding:1rem}.board-mast{margin-bottom:1.5rem}.wordmark{font-size:21px;gap:7px}.mast-label{font-size:14px}.mast-divider{margin:0 2px}.profile-name{font-size:13px}.st-key-schedule-panel,.st-key-tasks-panel{padding:20px 14px;border-radius:15px}.board-intro{margin-bottom:1.5rem}.week-label{font-size:14px}.st-key-week-controls [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:5px}.st-key-week-controls [data-testid="stColumn"]{min-width:0!important;flex:1 1 25%}.st-key-week-controls [data-testid="stColumn"]:first-child{width:100%;flex:1 1 100%}.panel-heading h2{font-size:23px!important}}
+@media(max-width:600px){.st-key-week-controls [data-testid="stColumn"]:first-child{min-height:32px;margin-bottom:8px}.week-label{line-height:1.6}}
+
+.st-key-schedule-heading [data-testid="stHorizontalBlock"],.st-key-task-heading [data-testid="stHorizontalBlock"]{flex-wrap:nowrap;gap:12px;align-items:center}
+.st-key-schedule-heading [data-testid="stColumn"],.st-key-task-heading [data-testid="stColumn"]{min-width:0!important}
+.st-key-schedule-heading [data-testid="stColumn"]:first-child,.st-key-task-heading [data-testid="stColumn"]:first-child{flex:1 1 auto}
+.st-key-schedule-heading [data-testid="stColumn"]:last-child,.st-key-task-heading [data-testid="stColumn"]:last-child{flex:0 0 40px;max-width:40px}
+.st-key-schedule-heading button,.st-key-task-heading button{font-size:26px;color:var(--orange);width:40px;height:40px;padding:0;border-radius:50%;background:#f2e5d2;border:0}
+.st-key-schedule-heading button p,.st-key-task-heading button p{font-size:26px;line-height:1;color:var(--orange)}

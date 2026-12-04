@@ -105,10 +105,15 @@ def test_session_cannot_generate_link_or_match_notice(client):
     assert client.post("/v1/notices/match", headers=headers, json={"candidate": {"type": "exam"}}).status_code == 403
 
 
-def test_session_cannot_create_or_delete_task(client):
+def test_session_can_create_own_task_but_cannot_delete_task(client):
     token = _session(client)
     headers = {"Authorization": "Bearer " + token}
-    assert client.post("/v1/tasks", headers=headers, json={"title": "x"}).status_code == 403
+    assert client.post("/v1/tasks", headers=headers,
+                       json={"title": "x", "user_id": "us_other"}).status_code == 200
+    own = client.get('/v1/workspace', headers=headers).json()['data']['tasks']
+    other = client.get('/v1/workspace', headers=_user_headers('us_other')).json()['data']['tasks']
+    assert any(t['title'] == 'x' for t in own)
+    assert all(t['title'] != 'x' for t in other)
     assert client.delete("/v1/tasks/tk_x", headers=headers).status_code == 403
 
 
