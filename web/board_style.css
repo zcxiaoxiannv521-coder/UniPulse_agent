@@ -44,6 +44,7 @@ h1,h2,h3,p{color:var(--ink)}
 .st-key-schedule-heading button,.st-key-task-heading button{font-size:26px;color:var(--orange);width:40px;height:40px;padding:0;border-radius:50%;background:#f2e5d2;border:0}
 .st-key-schedule-heading button p,.st-key-task-heading button p{font-size:26px;line-height:1;color:var(--orange)}
 [data-testid="stDialog"] [role="dialog"]{background:#faf6ed;border:1px solid #ddcfb8;border-radius:24px;padding:28px;box-shadow:0 20px 80px #46301530}
+[data-testid="stDialog"] [role="dialog"]{width:clamp(340px,calc((min(100vw,1680px) - 148px)/3.2),480px)!important;max-width:calc(100vw - 32px);box-sizing:border-box;padding:24px}
 [data-testid="stDialog"] h2{font-size:27px;font-weight:750;color:#30281e;margin-bottom:20px}
 [data-testid="stDialog"] [data-testid="stForm"]{border:0;padding:0}
 [data-testid="stDialog"] [data-baseweb="input"],[data-testid="stDialog"] [data-baseweb="select"]>div{background:#fffdf7;border:1px solid #ddcfb8;border-radius:13px;min-height:62px;box-shadow:none}
