@@ -31,7 +31,7 @@ import secrets
 import sqlite3
 from datetime import date, datetime
 
-from services import clock
+from services import clock, reminders
 from services.queries import _connection, _load_user, _normalize_time
 
 MAX_MINUTES = 10080          # 与 C 的前端限制一致（一周分钟数）
@@ -317,6 +317,10 @@ def create_task(
                     now.isoformat(),
                 ),
             )
+            task_row = db.execute(
+                "SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user_id)
+            ).fetchone()
+            reminders.create_task_reminder(db, task_row)
         row = _load_task(db, user_id, task_id)
         actual = _actual_minutes(db, user_id, task_id)
 
@@ -392,6 +396,7 @@ def delete_task(
                 "WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
                 (now.isoformat(), task_id, user_id),
             )
+            reminders.cancel_task_reminders(db, user_id, task_id)
         return {
             "task_id": task_id,
             "deleted": True,
@@ -487,6 +492,8 @@ def record_progress(
                 "WHERE id = ? AND user_id = ?",
                 (db_status, remaining, task_id, user_id),
             )
+            if db_status == "done":
+                reminders.cancel_task_reminders(db, user_id, task_id)
             updated = _load_task(db, user_id, task_id)
 
         total_actual = current_actual + max(delta, 0)

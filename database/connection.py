@@ -147,6 +147,38 @@ def _migrate_plans_goal_version(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def _migrate_reminders_delivery(conn: sqlite3.Connection) -> bool:
+    """给旧库 reminders 补主动发送字段；不重建表、不清数据。"""
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info('reminders')")]
+    additions = {
+        "reminder_type": "TEXT NOT NULL DEFAULT 'plan_item'",
+        "title": "TEXT",
+        "content": "TEXT",
+        "source_key": "TEXT",
+        "related_object_id": "TEXT",
+        "claim_token": "TEXT",
+        "claimed_at": "TEXT",
+        "lease_expires_at": "TEXT",
+        "sent_at": "TEXT",
+        "next_retry_at": "TEXT",
+    }
+    changed = False
+    with conn:
+        for name, ddl in additions.items():
+            if name not in columns:
+                conn.execute(f"ALTER TABLE reminders ADD COLUMN {name} {ddl}")
+                changed = True
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_reminders_retry "
+            "ON reminders(status, next_retry_at)"
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_reminders_source "
+            "ON reminders(source_key)"
+        )
+    return changed
+
+
 def _migrate_tasks_deleted_at(conn: sqlite3.Connection) -> bool:
     """给旧库 tasks 表补 deleted_at 列（软删除）。"""
     columns = [row["name"] for row in conn.execute("PRAGMA table_info('tasks')")]
@@ -167,6 +199,7 @@ def init_db(db_path: str | Path | None = None) -> Path:
         _migrate_notifications_msg_unique(conn)
         _migrate_plans_goal_version(conn)
         _migrate_tasks_deleted_at(conn)
+        _migrate_reminders_delivery(conn)
     finally:
         conn.close()
     return target.expanduser().resolve()
