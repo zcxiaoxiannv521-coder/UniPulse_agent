@@ -1,6 +1,6 @@
 """当前单页看板的交互与 B 数据一致性验证。"""
 from pathlib import Path
-from datetime import date
+from datetime import date, time
 from unittest.mock import Mock, patch
 
 import pytest
@@ -180,10 +180,11 @@ def test_task_plus_reuses_backend_create_with_dashboard_identity(live_backend,mo
     app.session_state['api_token'] = token
     app.run()
     app.button(key='board_task_plus').click().run()
-    next(t for t in app.text_input if t.label == '任务标题').set_value('脱敏新增待办')
-    next(t for t in app.text_area if t.label == '备注（可选）').set_value('接口验证备注')
-    next(d for d in app.date_input if d.label == '截止日期（可选）').set_value(date(2026,12,9))
-    next(btn for btn in app.button if btn.label == '保存任务').click().run()
+    next(t for t in app.text_input if t.label == '待办事项').set_value('脱敏新增待办')
+    next(t for t in app.text_input if t.label == '备注').set_value('接口验证备注')
+    next(d for d in app.date_input if d.label == '日期').set_value(date(2026,12,9))
+    next(t for t in app.time_input if t.label == '截止时间').set_value(time(18))
+    next(btn for btn in app.button if btn.label == '添加').click().run()
     assert not app.exception
     assert any('已记下' in s.value for s in app.success)
     created = next(t for t in a.snapshot()['tasks'] if t['title'] == '脱敏新增待办')
@@ -198,8 +199,25 @@ def test_demo_task_plus_does_not_need_confirmation():
     app = run()
     before = len(app.session_state['demo_workspace']['tasks'])
     app.button(key='board_task_plus').click().run()
-    next(t for t in app.text_input if t.label == '任务标题').set_value('演示新待办')
-    next(b for b in app.button if b.label == '保存任务').click().run()
+    assert [t.label for t in app.text_input] == ['待办事项','备注']
+    assert [d.label for d in app.date_input] == ['日期']
+    assert [t.label for t in app.time_input] == ['截止时间']
+    assert app.time_input[0].value is None
+    next(t for t in app.text_input if t.label == '待办事项').set_value('演示新待办')
+    next(b for b in app.button if b.label == '添加').click().run()
     assert not app.exception
     assert len(app.session_state['demo_workspace']['tasks']) == before + 1
+    assert app.session_state['demo_workspace']['tasks'][-1]['due_at'] == '2026-11-30'
     assert any('仅本次演示' in s.value for s in app.success)
+
+
+def test_modal_empty_date_cannot_create_task():
+    app = run()
+    before = len(app.session_state['demo_workspace']['tasks'])
+    app.button(key='board_task_plus').click().run()
+    app.date_input[0].set_value(None)
+    next(t for t in app.text_input if t.label == '待办事项').set_value('日期待填写')
+    next(b for b in app.button if b.label == '添加').click().run()
+    assert not app.exception
+    assert any('请选择日期' in e.value for e in app.error)
+    assert len(app.session_state['demo_workspace']['tasks']) == before

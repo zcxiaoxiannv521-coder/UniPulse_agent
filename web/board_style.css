@@ -43,3 +43,16 @@ h1,h2,h3,p{color:var(--ink)}
 .st-key-schedule-heading [data-testid="stColumn"]:last-child,.st-key-task-heading [data-testid="stColumn"]:last-child{flex:0 0 40px;max-width:40px}
 .st-key-schedule-heading button,.st-key-task-heading button{font-size:26px;color:var(--orange);width:40px;height:40px;padding:0;border-radius:50%;background:#f2e5d2;border:0}
 .st-key-schedule-heading button p,.st-key-task-heading button p{font-size:26px;line-height:1;color:var(--orange)}
+[data-testid="stDialog"] [role="dialog"]{background:#faf6ed;border:1px solid #ddcfb8;border-radius:24px;padding:28px;box-shadow:0 20px 80px #46301530}
+[data-testid="stDialog"] h2{font-size:27px;font-weight:750;color:#30281e;margin-bottom:20px}
+[data-testid="stDialog"] [data-testid="stForm"]{border:0;padding:0}
+[data-testid="stDialog"] [data-baseweb="input"],[data-testid="stDialog"] [data-baseweb="select"]>div{background:#fffdf7;border:1px solid #ddcfb8;border-radius:13px;min-height:62px;box-shadow:none}
+[data-testid="stDialog"] [data-baseweb="input"]:focus-within,[data-testid="stDialog"] [data-baseweb="select"]>div:focus-within{border-color:#cf5428;box-shadow:0 0 0 2px #cf54281c}
+[data-testid="stDialog"] [data-testid="stDateInputField"],[data-testid="stDialog"] [data-testid="stTextInputRootElement"],[data-testid="stDialog"] [data-testid="stTimeInputTimeDisplay"]{background:#fffdf7!important;color:#392d21;border:1px solid #ddcfb8!important;border-radius:13px;min-height:62px;height:62px;box-shadow:none;align-items:center}
+[data-testid="stDialog"] [data-testid="stDateInputField"],[data-testid="stDialog"] [data-testid="stTimeInputTimeDisplay"]{padding:0 14px;font-size:16px}
+[data-testid="stDialog"] [data-testid="stDateInputField"]:focus-within,[data-testid="stDialog"] [data-testid="stTextInputRootElement"]:focus-within,[data-testid="stDialog"] [data-testid="stTimeInputTimeDisplay"]:focus-within{border-color:#cf5428!important;box-shadow:0 0 0 2px #cf54281c}
+[data-testid="stDialog"] input{color:#392d21;font-size:16px;background:transparent;padding:16px}
+[data-testid="stDialog"] [data-testid="stFormSubmitButton"] button{background:#cf5428;color:#fff9ef;min-height:58px;border:0;border-radius:13px;margin-top:8px;width:100%;font-size:18px;font-weight:700}
+[data-testid="stDialog"] [data-testid="stFormSubmitButton"] button p{color:#fff9ef;font-size:18px;font-weight:700}
+[data-testid="stDialog"] [data-testid="stFormSubmitButton"] button:hover{background:#b84924}
+@media(max-width:600px){[data-testid="stDialog"] [role="dialog"]{padding:20px 12px}[data-testid="stDialog"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap;gap:10px}[data-testid="stDialog"] [data-testid="stColumn"]{min-width:0!important;flex:1 1 0}[data-testid="stDialog"] input{font-size:14px;padding:10px}}

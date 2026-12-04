@@ -1,5 +1,5 @@
 """UniPulse 单页：课表与待办，正式数据始终来自 B。"""
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from html import escape
 from pathlib import Path
@@ -43,19 +43,35 @@ def toggle_panel(key):
     st.session_state[key] = not st.session_state.get(key, False)
 
 
-def task_form(client):
+def close_task_dialog():
+    st.session_state['board_task_form'] = False
+
+
+@st.dialog('添加待办', width='large', on_dismiss=close_task_dialog)
+def task_form(client, today):
     with st.form('board_new_task'):
-        title = st.text_input('任务标题', max_chars=120)
-        notes = st.text_area('备注（可选）', max_chars=2000)
-        due = st.date_input('截止日期（可选）', value=None, format='YYYY-MM-DD')
-        due_time = st.time_input('截止时间', value=time(18))
-        if st.form_submit_button('保存任务', type='primary'):
+        date_box, title_box = st.columns(2, gap='small')
+        with date_box:
+            due = st.date_input('日期', value=today, format='YYYY/MM/DD', label_visibility='collapsed')
+        with title_box:
+            title = st.text_input('待办事项', placeholder='添加待办事项', max_chars=120, label_visibility='collapsed')
+        time_box, notes_box = st.columns(2, gap='small')
+        with time_box:
+            due_time = st.time_input('截止时间', value=None, step=60, label_visibility='collapsed')
+        with notes_box:
+            notes = st.text_input('备注', placeholder='备注（选填）', max_chars=2000, label_visibility='collapsed')
+        if st.form_submit_button('添加', type='primary', width='stretch'):
+            if due is None:
+                st.error('请选择日期。')
+                return
             if not title.strip():
                 st.error('请填写任务标题。')
                 return
             payload = {'title': title.strip(), 'detail': notes.strip() or None, 'source': 'manual'}
-            if due is not None:
+            if due_time is not None:
                 payload['due_at'] = datetime.combine(due, due_time, TZ).isoformat()
+            else:
+                payload['due_at'] = due.isoformat()
             try:
                 client.create_task(payload)
             except ClientError as exc:
@@ -179,8 +195,6 @@ with st.container(key='board-layout'):
             heading, add = st.columns([9, 1], vertical_alignment='center')
             heading.markdown(f'<div class="panel-heading"><span class="eyebrow">TO-DO LIST</span><h2>我的待办 <span class="task-count">{len(active)}</span></h2></div>', unsafe_allow_html=True)
             add.button('＋', key='board_task_plus', help='添加待办', width='stretch', on_click=toggle_panel, args=('board_task_form',))
-        if st.session_state.get('board_task_form'):
-            task_form(client)
         if not active:
             st.markdown('<div class="tasks-empty"><span>✓</span><p>暂无未完成任务</p></div>', unsafe_allow_html=True)
         for task in active:
@@ -191,3 +205,5 @@ with st.container(key='board-layout'):
                 render_task(task, client, workspace['version'], scope, now)
 
 st.caption('当前为演示数据，仅用于页面预览。' if client.is_demo else 'UniPulse · 课表与任务来自你的个人工作台')
+if st.session_state.get('board_task_form'):
+    task_form(client, today)
