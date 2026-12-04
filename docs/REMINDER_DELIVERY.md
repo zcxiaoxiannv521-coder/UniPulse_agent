@@ -1,5 +1,8 @@
 # 主动提醒 Worker 接口契约（B → A）
 
+> 候选 A Worker 默认关闭。显式启用前先查看 `INTEGRATION_READINESS_20261204.md`；
+> 接口部署和模拟测试通过不等于真实企微提醒已验收。发送使用 SDK 支持的 markdown 消息。
+
 ## 认证
 
 两个接口都使用 Agent 服务身份：

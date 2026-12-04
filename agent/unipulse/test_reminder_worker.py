@@ -86,7 +86,8 @@ class ReminderWorkerTests(unittest.TestCase):
         summary = self.run_async(worker.run_once())
         self.assertEqual(summary['sent'], 1)
         self.assertEqual(wecom.calls[0][0], 'wx_demo')
-        self.assertIn('UniPulse 学习提醒', wecom.calls[0][1]['text']['content'])
+        self.assertEqual(wecom.calls[0][1]['msgtype'], 'markdown')
+        self.assertIn('UniPulse 学习提醒', wecom.calls[0][1]['markdown']['content'])
         self.assertEqual(backend.result_calls[0]['status'], 'success')
         self.assertEqual(backend.result_calls[0]['claim_token'], 'rt_token_rm_1')
 
@@ -203,6 +204,8 @@ class ReminderWorkerTests(unittest.TestCase):
         old = os.environ.get('UNIPULSE_REMINDER_WORKER_ENABLED')
         try:
             os.environ.pop('UNIPULSE_REMINDER_WORKER_ENABLED', None)
+            self.assertFalse(worker_enabled())
+            os.environ['UNIPULSE_REMINDER_WORKER_ENABLED'] = 'true'
             self.assertTrue(worker_enabled())
             os.environ['UNIPULSE_REMINDER_WORKER_ENABLED'] = 'false'
             self.assertFalse(worker_enabled())
@@ -211,6 +214,14 @@ class ReminderWorkerTests(unittest.TestCase):
                 os.environ.pop('UNIPULSE_REMINDER_WORKER_ENABLED', None)
             else:
                 os.environ['UNIPULSE_REMINDER_WORKER_ENABLED'] = old
+
+    def test_send_exception_does_not_persist_credentials(self):
+        backend = FakeBackend([_item()])
+        wecom = FakeWecom([RuntimeError('secret-like-value-do-not-store')])
+        worker = ReminderWorker(backend, wecom.send, logger=lambda *a, **k: None)
+        self.run_async(worker.run_once())
+        self.assertEqual(backend.result_calls[0]['status'], 'failed')
+        self.assertNotIn('secret-like-value', backend.result_calls[0]['error_message'])
 
 
 class BackendReminderContractTests(unittest.TestCase):

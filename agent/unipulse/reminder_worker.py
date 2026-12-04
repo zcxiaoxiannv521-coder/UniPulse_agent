@@ -39,7 +39,7 @@ def _env_int(name: str, default: int, *, minimum: int = 1) -> int:
 
 
 def worker_enabled() -> bool:
-    raw = (os.getenv(ENV_ENABLED) or 'true').strip().lower()
+    raw = (os.getenv(ENV_ENABLED) or 'false').strip().lower()
     return raw not in {'0', 'false', 'no', 'off'}
 
 
@@ -178,14 +178,14 @@ class ReminderWorker:
         text = self._message(item)
         try:
             response = await asyncio.wait_for(
-                self._send_message(target, {'msgtype': 'text', 'text': {'content': text}}),
+                self._send_message(target, {'msgtype': 'markdown', 'markdown': {'content': text}}),
                 timeout=self.send_timeout,
             )
             error = self._wecom_error(response)
         except asyncio.TimeoutError:
             error = '企业微信发送超时'
         except Exception as exc:
-            error = f'{type(exc).__name__}: {str(exc)[:160]}'
+            error = f'企业微信发送异常（{type(exc).__name__}）'
         sent_at = datetime.now().astimezone().isoformat()
         if error:
             self._logger(f'[提醒] {reminder_id} 企微发送失败，回报 failed。', flush=True)
@@ -236,8 +236,7 @@ class ReminderWorker:
         if errcode is None:
             return '企业微信回执缺少 errcode'
         if errcode not in (0, '0'):
-            errmsg = response.get('errmsg') or (response.get('body') or {}).get('errmsg') or ''
-            return f'企业微信回执错误 errcode={errcode} {str(errmsg)[:120]}'.strip()
+            return f'企业微信回执错误 errcode={errcode}'
         return None
 
     async def _report(self, payload: dict) -> tuple[bool, bool]:
