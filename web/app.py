@@ -11,7 +11,7 @@ if repo_root not in sys.path:
     sys.path.insert(0, repo_root)
 
 import streamlit as st
-from web.client import ClientError, TZ, accept_access_link, clear_access, make_client, parse_time, week_bounds, workspace_now
+from web.client import DemoClient, initial_workspace, ClientError, TZ, accept_access_link, clear_access, make_client, parse_time, week_bounds, workspace_now
 from web.school_schedule import week_grid
 from web.settings import get_api_base, local_test_token
 from web.timetable_ui import render_import
@@ -89,7 +89,7 @@ def render_task(task, client, version, scope, now):
     key = 'board_done_' + sha256((scope + '|' + task['id']).encode()).hexdigest()
     st.session_state[key] = done  # 重读 B 后恢复真实状态，失败时不保留假勾选。
     with st.container(key='task-row-' + sha256(task['id'].encode()).hexdigest()[:12]):
-        st.checkbox(task['title'], key=key, disabled=done,
+        st.checkbox(task['title'], key=key, disabled=done or public_preview,
                     on_change=complete_task, args=(client, task, version))
         if task.get('start_at'):
             start = task['start_at']
@@ -120,15 +120,25 @@ def render_task(task, client, version, scope, now):
             st.caption(notes)
 
 
+# Public preview is an explicit, read-only fixture view; it never selects an API client.
+public_preview = st.session_state.get('public_page_preview', False)
+# A fresh personal link always follows the existing authentication path.
+if any(key in st.query_params for key in ('code', 'token')) or st.session_state.get('api_token'):
+    public_preview = False
+    st.session_state.pop('public_page_preview', None)
 api_mode = bool(get_api_base())
-if api_mode:
+if api_mode and not public_preview:
     try:
         accept_access_link(st.session_state, st.query_params, get_api_base())
     except ClientError as exc:
         st.error(str(exc))
         st.stop()
-if api_mode and not st.session_state.get('api_token') and not local_test_token():
+if api_mode and not public_preview and not st.session_state.get('api_token') and not local_test_token():
     st.info('请从企微重新获取个人看板链接。普通浏览器刷新后可能需要重新登录。')
+    st.caption('只想看看页面？无需企业微信，演示不会读取任何个人数据。')
+    if st.button('查看页面演示', type='primary'):
+        st.session_state['public_page_preview'] = True
+        st.rerun()
     if os.getenv('UNIPULSE_LOCAL_TEST') == '1':
         with st.form('access_form'):
             token = st.text_input('本地测试凭据', type='password')
@@ -137,7 +147,7 @@ if api_mode and not st.session_state.get('api_token') and not local_test_token()
                 st.rerun()
     st.stop()
 try:
-    client = make_client(st.session_state)
+    client = DemoClient(initial_workspace()) if public_preview else make_client(st.session_state)
     workspace = client.snapshot()
     now = workspace_now(workspace, client.is_demo).astimezone(TZ)
 except ClientError as exc:
@@ -157,7 +167,15 @@ if st.session_state.get('board_scope') != scope:
             del st.session_state[key]
     st.session_state['board_scope'] = scope
 
-name = escape(workspace['profile']['display_name'])
+if public_preview:
+    st.info('页面演示：以下均为脱敏示例，仅供查看，不连接真实后台，也不调用 Agent。')
+    if st.button('退出页面演示'):
+        st.session_state.pop('public_page_preview', None)
+        for key in list(st.session_state):
+            if key.startswith('board_'):
+                del st.session_state[key]
+        st.rerun()
+name = '演示访客' if public_preview else escape(workspace['profile']['display_name'])
 st.markdown(f'<header class="board-mast"><div class="wordmark"><span class="pulse-mark">∿</span> UniPulse <span class="mast-divider">/</span><span class="mast-label">我的校园</span></div><span class="profile-name">{name}</span></header>', unsafe_allow_html=True)
 st.markdown(f'<div class="board-intro"><div class="eyebrow">TODAY · {now:%Y.%m.%d}</div><h1>课表与待办，一眼就清楚<b class="title-dot">。</b></h1></div>', unsafe_allow_html=True)
 if 'board_success' in st.session_state:
@@ -200,7 +218,7 @@ with st.container(key='board-layout'):
         with st.container(key='task-heading'):
             heading, add = st.columns([9, 1], vertical_alignment='center')
             heading.markdown(f'<div class="panel-heading"><span class="eyebrow">TO-DO LIST</span><h2>我的待办 <span class="task-count">{len(active)}</span></h2></div>', unsafe_allow_html=True)
-            add.button('＋', key='board_task_plus', help='添加待办', width='stretch', on_click=toggle_panel, args=('board_task_form',))
+            add.button('＋', key='board_task_plus', disabled=public_preview, help='添加待办', width='stretch', on_click=toggle_panel, args=('board_task_form',))
         if not active:
             st.markdown('<div class="tasks-empty"><span>✓</span><p>暂无未完成任务</p></div>', unsafe_allow_html=True)
         for task in active:
@@ -211,5 +229,6 @@ with st.container(key='board-layout'):
                 render_task(task, client, workspace['version'], scope, now)
 
 st.caption('当前为演示数据，仅用于页面预览。' if client.is_demo else 'UniPulse · 课表与任务来自你的个人工作台')
-if st.session_state.get('board_task_form'):
+if not public_preview and st.session_state.get('board_task_form'):
     task_form(client, today)
+
