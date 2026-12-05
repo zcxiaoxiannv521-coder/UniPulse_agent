@@ -5,12 +5,16 @@
 """
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import io
 import os
 from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 from database.connection import get_connection, init_db, resolve_db_path
 from services import clock
@@ -57,16 +61,30 @@ def startup_lock(db_path: str | Path | None = None):
     target = _resolved(db_path)
     lock_path = target.with_name(target.name + ".bootstrap.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    lock = open(lock_path, "a+")
+    lock = open(lock_path, "a+b")
+    locked = False
     try:
         try:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
+            if os.name == "nt":
+                if lock.seek(0, os.SEEK_END) == 0:
+                    lock.write(b"\0")
+                    lock.flush()
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked = True
+        except OSError as exc:
             raise DemoBootstrapError("另一个演示初始化进程正在运行，服务不会启动。") from exc
         yield target
     finally:
         try:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            if locked:
+                if os.name == "nt":
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
         finally:
             lock.close()
 

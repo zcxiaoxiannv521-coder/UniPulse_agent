@@ -244,11 +244,12 @@ def test_real_multiprocess_start_initializes_once(tmp_path, monkeypatch):
         "UNIPULSE_DEMO_BOOTSTRAP_ENABLED": "1",
         "UNIPULSE_DEMO_WECOM_USERID": "wx_bootstrap_test",
         "PYTHONPATH": str(root),
+        "PYTHONIOENCODING": "utf-8",
     })
     processes = [
         subprocess.Popen(
             [sys.executable, "-c", code, str(path)],
-            cwd=str(root), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            cwd=str(root), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
         )
         for _ in range(3)
     ]

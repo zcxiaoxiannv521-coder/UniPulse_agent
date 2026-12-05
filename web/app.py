@@ -15,7 +15,7 @@ from web.client import DemoClient, initial_workspace, ClientError, TZ, accept_ac
 from web.school_schedule import week_grid
 from web.settings import get_api_base, local_test_token
 from web.timetable_ui import render_import
-from web.class_delete_ui import render_delete
+from web.class_delete_ui import render_clear_schedule, render_delete
 
 st.set_page_config(page_title='UniPulse · 我的校园', page_icon='🟠', layout='wide', initial_sidebar_state='collapsed')
 st.html('<style>' + Path(__file__).with_name('board_style.css').read_text(encoding='utf-8') + '</style>')
@@ -193,10 +193,17 @@ sunday = monday + timedelta(days=6)
 with st.container(key='board-layout'):
     left, right = st.columns([2.2, 1], gap='medium')
     with left, st.container(key='schedule-panel'):
+        sessions = workspace['classes']
         with st.container(key='schedule-heading'):
-            heading, add = st.columns([9, 1], vertical_alignment='center')
+            header = st.columns([9, 1] if client.is_demo else [6, 2, 1], vertical_alignment='center')
+            heading, add = header[0], header[-1]
             heading.markdown('<div class="panel-heading"><span class="eyebrow">WEEKLY SCHEDULE</span><h2>我的课表</h2></div>', unsafe_allow_html=True)
+            if not client.is_demo:
+                header[1].button('清空课表', key='board_clear_schedule', disabled=not sessions,
+                                 on_click=toggle_panel, args=('board_clear_schedule_open',))
             add.button('＋', key='board_upload_plus', help='上传课表', width='stretch', on_click=toggle_panel, args=('board_upload_form',))
+        if not client.is_demo and sessions and st.session_state.get('board_clear_schedule_open'):
+            render_clear_schedule(client, sessions, scope)
         if st.session_state.get('board_upload_form'):
             if client.is_demo:
                 st.info('当前是演示预览，仅展示页面样式。正式上传需要连接 B，并从企微登录你的个人看板。')
@@ -212,8 +219,8 @@ with st.container(key='board-layout'):
                 st.button('本周', on_click=this_week, width='stretch')
             with nxt:
                 st.button('下周', on_click=move_week, args=(1,), width='stretch')
-        st.markdown(week_grid(workspace['classes'], monday, today), unsafe_allow_html=True)
-        render_delete(client, workspace['classes'])
+        st.markdown(week_grid(sessions, monday, today), unsafe_allow_html=True)
+        render_delete(client, sessions)
     with right, st.container(key='tasks-panel'):
         active = [t for t in workspace['tasks'] if t['status'] != 'done']
         finished = [t for t in workspace['tasks'] if t['status'] == 'done']
