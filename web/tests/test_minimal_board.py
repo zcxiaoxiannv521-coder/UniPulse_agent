@@ -80,7 +80,9 @@ def test_no_identity_no_workspace_request(monkeypatch):
     with patch('web.client.ApiClient.snapshot') as snapshot:
         app = run()
         snapshot.assert_not_called()
-        assert not app.checkbox and not app.button
+        # bde3f24 新增公开页面预览按钮；仍不得读取任何用户数据。
+        assert not app.checkbox
+        assert [b.label for b in app.button] == ['查看页面演示']
         assert any('企微' in i.value for i in app.info)
 
 
