@@ -26,7 +26,7 @@ h1,h2,h3,p{color:var(--ink)}
 .week td:nth-child(3n) .course{background:#ede4cf;color:#615139}.week td:nth-child(3n+1) .course{background:#f1e5d7;color:#775342}.week .course+.course{margin-top:5px}.week .empty{display:none}
 .st-key-tasks-panel [class*="st-key-task-row-"]{padding:14px 0;border-bottom:1px solid #e5dac8}.st-key-tasks-panel [data-testid="stCheckbox"]{margin-bottom:0}.st-key-tasks-panel [data-testid="stCheckbox"] label{align-items:flex-start;gap:6px}.st-key-tasks-panel [data-testid="stCheckbox"] label p{font-size:16px;line-height:1.6;font-weight:550}
 .st-key-tasks-panel [data-testid="stCheckbox"] input{accent-color:var(--orange)}.st-key-tasks-panel [data-testid="stCheckbox"] label:has(input:checked) p{text-decoration:line-through;color:#9a9080;font-weight:400}
-.st-key-tasks-panel [data-testid="stCaptionContainer"]{margin-left:28px}.st-key-tasks-panel [data-testid="stCaptionContainer"] p{font-size:13px;color:var(--muted);line-height:1.55;margin:0}.st-key-tasks-panel [data-testid="stVerticalBlock"]{gap:.3rem}
+.st-key-tasks-panel [data-testid="stCaptionContainer"]{margin-left:28px}.st-key-tasks-panel [data-testid="stCaptionContainer"] p{font-size:13px;color:var(--muted);line-height:1.6;margin:0}
 .finished-heading{font-size:13px;color:#9a8d79;margin:26px 0 2px;letter-spacing:.5px}.tasks-empty{text-align:center;padding:44px 8px;color:var(--muted)}.tasks-empty span{display:inline-grid;place-items:center;width:42px;height:42px;background:#efe5d3;border-radius:50%;color:#a68b60;font-size:21px}.tasks-empty p{color:var(--muted);font-size:14px;margin-top:14px}
 [data-testid="stCaptionContainer"] p{font-size:13px;color:var(--muted)}
 .week thead th:first-child,.week tbody th,.week small,.week .course,.st-key-tasks-panel [data-testid="stCaptionContainer"] p{font-size:14px}
@@ -67,3 +67,25 @@ h1,h2,h3,p{color:var(--ink)}
 [data-testid="stDialog"]>div:has(>[role="dialog"]){width:clamp(400px,calc((min(100vw,1680px) - 148px)/3.2),480px)!important;max-width:calc(100vw - 32px);box-sizing:border-box;background:#faf6ed;border:1px solid #ddcfb8;border-radius:24px;padding:28px 24px 24px;box-shadow:0 20px 80px #46301530}
 [data-testid="stDialog"] [role="dialog"]{width:100%!important;max-width:none;background:transparent;border:0;border-radius:0;box-shadow:none;padding:0!important}
 @media(max-width:600px){[data-testid="stDialog"]>div:has(>[role="dialog"]){padding:28px 16px 20px}}
+
+/* Keep each task in natural flow: title, deadline, then notes. */
+.st-key-tasks-panel [class*="st-key-task-row-"]{
+  height:auto!important;min-height:0;flex:0 0 auto!important;
+  padding:16px 0;margin:0;gap:6px;
+}
+.st-key-tasks-panel [class*="st-key-task-row-"] [data-testid="stVerticalBlock"]{
+  height:auto!important;min-height:0;gap:6px;
+}
+.st-key-tasks-panel [class*="st-key-task-row-"] [data-testid="stElementContainer"],
+.st-key-tasks-panel [class*="st-key-task-row-"] [data-testid="stCaptionContainer"]{
+  height:auto!important;min-height:0;flex:0 0 auto!important;
+}
+.st-key-tasks-panel [class*="st-key-task-row-"] [data-testid="stCheckbox"]{margin:0}
+.st-key-tasks-panel [class*="st-key-task-row-"] [data-testid="stCaptionContainer"]{
+  margin:0 0 0 28px;padding:0;
+}
+.st-key-tasks-panel [class*="st-key-task-row-"] [data-testid="stCaptionContainer"] p{
+  line-height:1.6!important;margin:0;white-space:normal;overflow-wrap:anywhere;
+}
+
+.st-key-tasks-panel{gap:0}
