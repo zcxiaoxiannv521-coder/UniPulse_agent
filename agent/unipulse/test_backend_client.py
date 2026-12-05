@@ -77,7 +77,7 @@ class FakeB:
         if path=='/v1/tasks' and request.method=='POST':
             self.sequence+=1
             tid='tk_'+str(self.sequence)
-            row={'id':tid,'title':body['title'],'detail':body.get('detail',''), 'due_at':body.get('due_at'),
+            row={'id':tid,'title':body['title'],'detail':body.get('detail',''), 'start_at':body.get('start_at'), 'due_at':body.get('due_at'),
                  'status':'todo','remaining_minutes':body.get('remaining_minutes',body.get('estimated_minutes',0)),
                  'actual_minutes':0}
             self.tasks[user][tid]=row
@@ -103,6 +103,9 @@ class FakeB:
             if path.endswith('/time'):
                 row['actual_minutes']=body['actual_minutes']
                 return self.ok({'task':row,'message':'time'})
+            if path.endswith('/schedule'):
+                row.update(body)
+                return self.ok({'task':row,'message':'schedule'})
         return self.error(404,'NOT_FOUND')
 
 
@@ -345,3 +348,31 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+class TaskScheduleTests(unittest.TestCase):
+    def test_update_task_schedule_is_scoped_to_current_user(self):
+        server = FakeB()
+        server.tasks['alice']['tk_1'] = {
+            'id': 'tk_1', 'title': '数据结构考试', 'status': 'todo',
+            'remaining_minutes': 0, 'actual_minutes': 0,
+            'start_at': '2026-12-06T15:00:00+08:00',
+            'due_at': '2026-12-06T17:00:00+08:00',
+        }
+        client = BackendClient('http://127.0.0.1:8000', SECRET,
+                               transport=httpx.MockTransport(server), clock=lambda: 0)
+        self.addCleanup(client.close)
+        with tempfile.TemporaryDirectory() as directory:
+            store = BackendTaskStore(Path(directory) / 'a.db', 'bot-a', client)
+            result = store.update_task_schedule(
+                ALICE, '数据结构考试',
+                start_at='2026-12-06T17:00:00+08:00',
+                due_at='2026-12-06T19:00:00+08:00',
+            )
+            self.assertIn('已更新', result['message'])
+            row = server.tasks['alice']['tk_1']
+            self.assertEqual(row['start_at'], '2026-12-06T17:00:00+08:00')
+            self.assertEqual(row['due_at'], '2026-12-06T19:00:00+08:00')
+            self.assertEqual(server.tasks['bob'], {})
+            call = [c for c in server.calls if c[1] == '/v1/tasks/tk_1/schedule'][-1]
+            self.assertEqual(call[0], 'POST')

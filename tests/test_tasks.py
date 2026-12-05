@@ -226,3 +226,38 @@ def test_scheduler_uses_updated_remaining(conn):
     )
     assert after["required_minutes"] == 30 + 90     # 用最新的 30
     assert after["total_requested_minutes"] == 30 + 90 + 80
+
+
+def test_create_task_with_start_and_due(conn):
+    result = tasks.create_task(
+        seed_module.DEMO_USER_ID,
+        {"title": "数据结构考试", "start_at": "2026-12-06T15:00:00+08:00",
+         "due_at": "2026-12-06T17:00:00+08:00"},
+        conn=conn,
+    )
+    assert result["task"]["start_at"] == "2026-12-06T15:00:00+08:00"
+    assert result["task"]["due_at"] == "2026-12-06T17:00:00+08:00"
+
+
+def test_update_task_schedule_changes_only_current_user_task(conn):
+    result = tasks.update_task_schedule(
+        seed_module.DEMO_USER_ID, TASK,
+        {"start_at": "2026-12-01T19:00:00+08:00",
+         "due_at": "2026-12-01T21:00:00+08:00"},
+        conn=conn,
+    )
+    assert result["task"]["start_at"].startswith("2026-12-01T19:00")
+    assert result["task"]["due_at"].startswith("2026-12-01T21:00")
+    row = conn.execute("SELECT start_at, due_at FROM tasks WHERE id = ?", (TASK,)).fetchone()
+    assert row["start_at"].startswith("2026-12-01T19:00")
+
+
+def test_update_task_schedule_rejects_due_before_start(conn):
+    with pytest.raises(tasks.TaskError) as exc:
+        tasks.update_task_schedule(
+            seed_module.DEMO_USER_ID, TASK,
+            {"start_at": "2026-12-02T19:00:00+08:00",
+             "due_at": "2026-12-01T19:00:00+08:00"},
+            conn=conn,
+        )
+    assert exc.value.code == "INVALID_SCHEDULE"

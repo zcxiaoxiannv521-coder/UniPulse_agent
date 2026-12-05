@@ -147,14 +147,9 @@ class ActualHTTPTests(unittest.TestCase):
                 app.session_state['api_token'] = token
                 app.run()
                 self.assertFalse(app.exception)
-                app.sidebar.radio(key='page').set_value('任务').run()
-                self.assertFalse(app.exception)
-                self.assertTrue(any('验证A写入、C完成、A重新读取' in t.value for t in app.markdown))
-                app.selectbox(key='feedback_task').set_value(task['id']).run()
-                app.radio(key='progress_mode').set_value('报告明确进度').run()
-                next(t for t in app.selectbox if t.label == '本次明确状态').set_value('done')
-                app.number_input(key='remain_' + task['id']).set_value(0)
-                next(b for b in app.button if b.label == '保存明确反馈').click().run()
+                # C 已改为单页看板：任务以 checkbox 直接完成，不再有侧栏任务页。
+                checkbox = next(c for c in app.checkbox if c.label == '跨入口完成验收')
+                checkbox.check().run()
                 self.assertFalse(app.exception)
             after = next(t for t in web_client.snapshot()['tasks'] if t['id'] == task['id'])
             self.assertEqual((after['status'], after['remaining_minutes']), ('done', 0))

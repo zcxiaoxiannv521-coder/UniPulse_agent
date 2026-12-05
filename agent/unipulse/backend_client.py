@@ -170,6 +170,9 @@ class BackendClient:
     def progress(self, scope, task_id, payload):
         return self.request(scope, 'POST', '/tasks/' + quote(task_id, safe='') + '/progress', {'payload': payload})
 
+    def update_task_schedule(self, scope, task_id, payload):
+        return self.request(scope, 'POST', '/tasks/' + quote(task_id, safe='') + '/schedule', payload)
+
     def record_time(self, scope, task_id, actual_minutes):
         return self.request(scope, 'POST', '/tasks/' + quote(task_id, safe='') + '/time', {'actual_minutes': actual_minutes})
 

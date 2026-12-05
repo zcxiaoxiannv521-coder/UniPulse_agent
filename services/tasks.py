@@ -133,27 +133,31 @@ def _clean_text(value, field: str, max_length: int, *, required: bool = False) -
     return text
 
 
-def _validate_due_at(value) -> str | None:
+def _validate_date_field(value, field: str) -> str | None:
     if value is None or value == "":
         return None
     if not isinstance(value, str):
-        raise TaskError("INVALID_DUE_AT", "due_at 必须是文本")
+        raise TaskError(f"INVALID_{field.upper()}", f"{field} 必须是文本")
     text = value.strip()
     if len(text) == 10:
         try:
             date.fromisoformat(text)
         except ValueError as exc:
-            raise TaskError("INVALID_DUE_AT", "due_at 的日期格式应为 YYYY-MM-DD") from exc
+            raise TaskError(f"INVALID_{field.upper()}", f"{field} 的日期格式应为 YYYY-MM-DD") from exc
         return text
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError as exc:
         raise TaskError(
-            "INVALID_DUE_AT", "due_at 需要 YYYY-MM-DD 或带时区的 ISO 8601"
+            f"INVALID_{field.upper()}", f"{field} 需要 YYYY-MM-DD 或带时区的 ISO 8601"
         ) from exc
     if parsed.tzinfo is None:
-        raise TaskError("INVALID_DUE_AT", "due_at 带时间时必须包含时区，例如 +08:00")
+        raise TaskError(f"INVALID_{field.upper()}", f"{field} 带时间时必须包含时区，例如 +08:00")
     return text
+
+
+def _validate_due_at(value) -> str | None:
+    return _validate_date_field(value, "due_at")
 
 
 def _require_int(value, field: str, minimum: int, maximum: int) -> int:
@@ -178,6 +182,7 @@ def _full_task_view(row: sqlite3.Row, actual_minutes: int) -> dict:
         "goal_id": row["goal_id"],
         "title": row["title"],
         "detail": row["detail"] or "",
+        "start_at": row["start_at"],
         "due_at": row["due_at"],
         "estimated_minutes": (
             int(row["estimated_minutes"]) if row["estimated_minutes"] is not None else None
@@ -207,6 +212,7 @@ def create_task(
 
     title = _clean_text(payload.get("title"), "title", MAX_TITLE_LENGTH, required=True)
     detail = _clean_text(payload.get("detail"), "detail", MAX_DETAIL_LENGTH)
+    start_at = _validate_date_field(payload.get("start_at"), "start_at")
     due_at = _validate_due_at(payload.get("due_at"))
 
     estimated = payload.get("estimated_minutes")
@@ -294,11 +300,11 @@ def create_task(
         with db:
             db.execute(
                 """
-                INSERT INTO tasks (id, user_id, goal_id, title, detail, due_at,
+                INSERT INTO tasks (id, user_id, goal_id, title, detail, start_at, due_at,
                                    estimated_minutes, remaining_minutes, priority,
                                    is_optional, splittable, status, source,
                                    created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)
                 """,
                 (
                     task_id,
@@ -306,6 +312,7 @@ def create_task(
                     goal_id,
                     title,
                     detail,
+                    start_at,
                     due_at,
                     estimated,
                     remaining,
@@ -334,6 +341,47 @@ def create_task(
         "scheduling": scheduling,
         "message": message,
     }
+
+
+def update_task_schedule(
+    user_id: str,
+    task_id: str,
+    payload: dict,
+    *,
+    conn: sqlite3.Connection | None = None,
+) -> dict:
+    """修改任务的开始时间/截止时间；只更新明确提供的字段。"""
+    if not isinstance(payload, dict):
+        raise TaskError("INVALID_ARGUMENT", "payload 必须是对象")
+    if "start_at" not in payload and "due_at" not in payload:
+        raise TaskError("NO_SCHEDULE_FIELDS", "请提供 start_at 或 due_at。")
+    start_at = _validate_date_field(payload.get("start_at"), "start_at") if "start_at" in payload else None
+    due_at = _validate_date_field(payload.get("due_at"), "due_at") if "due_at" in payload else None
+    if start_at and due_at:
+        start = datetime.fromisoformat(start_at[:10]) if len(start_at) == 10 else datetime.fromisoformat(start_at)
+        due = datetime.fromisoformat(due_at[:10]) if len(due_at) == 10 else datetime.fromisoformat(due_at)
+        if due < start:
+            raise TaskError("INVALID_SCHEDULE", "截止时间不能早于开始时间。")
+    with _connection(conn) as db:
+        _load_user(db, user_id)
+        task = _load_task(db, user_id, task_id)
+        fields, values = [], []
+        if "start_at" in payload:
+            fields.append("start_at = ?")
+            values.append(start_at)
+        if "due_at" in payload:
+            fields.append("due_at = ?")
+            values.append(due_at)
+        fields.append("updated_at = datetime('now', 'localtime')")
+        values.extend([task_id, user_id])
+        with db:
+            db.execute(
+                f"UPDATE tasks SET {', '.join(fields)} WHERE id = ? AND user_id = ?",
+                tuple(values),
+            )
+        updated = _load_task(db, user_id, task_id)
+        actual = _actual_minutes(db, user_id, task_id)
+    return {"task": _full_task_view(updated, actual), "message": "任务的开始/截止时间已更新。"}
 
 
 def delete_task(

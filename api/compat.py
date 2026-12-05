@@ -84,6 +84,10 @@ _STATUS_BY_CODE = {
     "INVALID_FEEDBACK": 422,
     "INVALID_ARGUMENT": 422,
     "INVALID_TITLE": 422,
+    "INVALID_START_AT": 422,
+    "INVALID_DUE_AT": 422,
+    "INVALID_SCHEDULE": 422,
+    "NO_SCHEDULE_FIELDS": 422,
     "INVALID_TEXT": 422,
     "INVALID_EVENT": 422,
     "INVALID_DAILY_LIMIT": 422,
@@ -211,7 +215,8 @@ class TaskCreateRequest(BaseModel):
 
     title: str = Field(description="任务标题（1—120 字）")
     detail: str | None = Field(default=None, description="补充说明（≤2000 字）")
-    due_at: str | None = Field(default=None, description="YYYY-MM-DD 或带时区的 ISO 8601")
+    start_at: str | None = Field(default=None, description="开始时间：YYYY-MM-DD 或带时区的 ISO 8601")
+    due_at: str | None = Field(default=None, description="截止时间：YYYY-MM-DD 或带时区的 ISO 8601")
     estimated_minutes: int | None = Field(default=None, description="预计总耗时（1—1440）")
     remaining_minutes: int | None = Field(default=None, description="剩余耗时（0—2880，默认同预计）")
     priority: int | None = Field(default=None, description="优先级 1/2/3，默认 2")
@@ -219,6 +224,13 @@ class TaskCreateRequest(BaseModel):
     splittable: bool | None = Field(default=None, description="是否可拆分，默认 true")
     goal_id: str | None = Field(default=None, description="可选：关联目标（须属于当前用户）")
     source: str | None = Field(default=None, description="manual / wecom，默认 manual")
+
+
+class TaskScheduleRequest(BaseModel):
+    """修改任务的开始时间/截止时间；至少提供一个。"""
+
+    start_at: str | None = Field(default=None, description="开始时间")
+    due_at: str | None = Field(default=None, description="截止时间")
 
 
 class TaskTimeRequest(BaseModel):
@@ -475,6 +487,21 @@ def create_task_route(
     try:
         result = tasks.create_task(
             identity.user_id, payload.model_dump(exclude_none=True)
+        )
+    except TaskError as exc:
+        return _error_response(exc)
+    return _ok(result)
+
+
+@router.post("/tasks/{task_id}/schedule", summary="修改任务开始/截止时间")
+def update_task_schedule_route(
+    task_id: str,
+    payload: TaskScheduleRequest,
+    identity: auth.Identity = Depends(auth.require_identity),
+) -> dict:
+    try:
+        result = tasks.update_task_schedule(
+            identity.user_id, task_id, payload.model_dump(exclude_none=True)
         )
     except TaskError as exc:
         return _error_response(exc)

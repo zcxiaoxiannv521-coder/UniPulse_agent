@@ -122,6 +122,8 @@ class BackendTaskStore(TaskStore):
         if len(detail) > 2000:
             raise TaskValidationError('活动与截止信息超过 B 的2000字备注上限，请拆分说明；本次未保存。')
         payload = {'title':base['title'], 'detail':detail, 'source':'wecom'}
+        if base.get('event_at'):
+            payload['start_at'] = base['event_at']
         if base['due_at'] is not None:
             payload['due_at'] = base['due_at']
         for key, lower, upper in [('priority',1,3), ('estimated_minutes',1,1440), ('remaining_minutes',0,2880)]:
@@ -147,7 +149,7 @@ class BackendTaskStore(TaskStore):
     @staticmethod
     def _view(row, status='active'):
         # If B omits a field, do not patch it from the old A task database or receipt cache.
-        return {'title':row['title'], 'due_at':row.get('due_at'), 'notes':row.get('detail') or '',
+        return {'title':row['title'], 'start_at':row.get('start_at'), 'due_at':row.get('due_at'), 'notes':row.get('detail') or '',
                 **({'status':row['status']} if status != 'active' else {})}
 
     def _list_tasks(self, scope, query, offset, *, by_date, status='active'):
@@ -203,6 +205,22 @@ class BackendTaskStore(TaskStore):
         if len(matched)!=1:
             raise TaskValidationError('没找到这项任务。' if not matched else '匹配到多项，请指明：'+'、'.join(r['title'] for r in matched[:4]))
         return matched[0]
+
+    def update_task_schedule(self, scope, title, start_at=None, due_at=None):
+        self._scope(scope)
+        if start_at is None and due_at is None:
+            raise TaskValidationError('请说明要改开始时间还是截止时间。')
+        row = self._resolve(scope, title)
+        payload = {}
+        if start_at is not None:
+            payload['start_at'] = start_at
+        if due_at is not None:
+            payload['due_at'] = due_at
+        result = self.client.update_task_schedule(self._scope(scope), row['id'], payload)
+        task = result.get('task') if isinstance(result, dict) else None
+        if not isinstance(task, dict) or task.get('id') != row['id']:
+            raise BackendError('BAD_RESPONSE', '任务时间更新结果未能确认，请刷新任务列表核对。', uncertain=True)
+        return {'message': f'已更新「{row["title"]}」的开始/截止时间。', 'task': task}
 
     def delete_tasks(self, scope, message_id, titles=None, expired=False):
         self._scope(scope)

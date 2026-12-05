@@ -19,7 +19,7 @@ class TaskValidationError(ValueError):
 
 
 def first_task_date(task):
-    dates = [task.get("due_at"), task.get("event_at")]
+    dates = [task.get("start_at"), task.get("due_at"), task.get("event_at")]
     dates.extend(item["due_at"] for item in task.get("deadlines", []))
     return min((value for value in dates if value), default="9999-99-99")
 

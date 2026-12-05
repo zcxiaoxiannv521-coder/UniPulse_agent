@@ -91,6 +91,12 @@ def render_task(task, client, version, scope, now):
     with st.container(key='task-row-' + sha256(task['id'].encode()).hexdigest()[:12]):
         st.checkbox(task['title'], key=key, disabled=done,
                     on_change=complete_task, args=(client, task, version))
+        if task.get('start_at'):
+            start = task['start_at']
+            if len(start) == 10:
+                st.caption('开始：' + date.fromisoformat(start).strftime('%m月%d日'))
+            else:
+                st.caption('开始：' + parse_time(start).astimezone(TZ).strftime('%m月%d日 %H:%M'))
         if task.get('due_at'):
             if len(task['due_at']) == 10:
                 due = date.fromisoformat(task['due_at'])

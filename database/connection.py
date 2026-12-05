@@ -147,6 +147,16 @@ def _migrate_plans_goal_version(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def _migrate_tasks_start_at(conn: sqlite3.Connection) -> bool:
+    """给旧库 tasks 补 start_at；不重建表、不清数据。"""
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info('tasks')")]
+    if "start_at" in columns:
+        return False
+    with conn:
+        conn.execute("ALTER TABLE tasks ADD COLUMN start_at TEXT")
+    return True
+
+
 def _migrate_reminders_delivery(conn: sqlite3.Connection) -> bool:
     """给旧库 reminders 补主动发送字段；不重建表、不清数据。"""
     columns = [row["name"] for row in conn.execute("PRAGMA table_info('reminders')")]
@@ -199,6 +209,7 @@ def init_db(db_path: str | Path | None = None) -> Path:
         _migrate_notifications_msg_unique(conn)
         _migrate_plans_goal_version(conn)
         _migrate_tasks_deleted_at(conn)
+        _migrate_tasks_start_at(conn)
         _migrate_reminders_delivery(conn)
     finally:
         conn.close()

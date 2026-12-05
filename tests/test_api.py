@@ -376,3 +376,21 @@ def test_other_user_cannot_confirm(client, db_path):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 404
+
+
+def test_task_schedule_update_api(client):
+    create = client.post(
+        "/v1/tasks", headers=_bearer(),
+        json={"title": "数据结构考试", "start_at": "2026-12-06T15:00:00+08:00"},
+    )
+    assert create.status_code == 200, create.text
+    task_id = create.json()["data"]["task"]["id"]
+    resp = client.post(
+        f"/v1/tasks/{task_id}/schedule", headers=_bearer(),
+        json={"start_at": "2026-12-06T17:00:00+08:00",
+              "due_at": "2026-12-06T19:00:00+08:00"},
+    )
+    assert resp.status_code == 200, resp.text
+    task = resp.json()["data"]["task"]
+    assert task["start_at"].startswith("2026-12-06T17:00")
+    assert task["due_at"].startswith("2026-12-06T19:00")

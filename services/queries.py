@@ -263,7 +263,7 @@ def _tasks(conn: sqlite3.Connection, user_id: str, include_done: bool = False) -
     """待办：未完成的排在前面；截止时间空的放最后。"""
     sql = """
         SELECT t.id, t.goal_id, t.course_id, c.name AS course_name, t.title, t.detail,
-               t.due_at, t.estimated_minutes, t.remaining_minutes, t.priority,
+               t.start_at, t.due_at, t.estimated_minutes, t.remaining_minutes, t.priority,
                t.is_optional, t.splittable, t.status, t.source
         FROM tasks t
         LEFT JOIN courses c ON c.id = t.course_id AND c.user_id = t.user_id

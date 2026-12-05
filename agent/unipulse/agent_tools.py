@@ -124,9 +124,18 @@ TIME_TOOL = {"type":"function","function":{
     "parameters":{"type":"object","properties":{
         "title":{"type":"string"},"minutes":{"type":"integer"},"mode":{"type":"string","enum":["increment","total"]}},
         "required":["title","minutes","mode"],"additionalProperties":False}}}
+UPDATE_TASK_TOOL = {"type": "function", "function": {
+    "name": "update_task_schedule",
+    "description": "修改已保存事项（作业、考试、课程或其他待办）的开始时间或截止时间。用户说某个已有事项改到某天/某个时间时使用；考试也按任务处理，不要调用 preview_exam_change。",
+    "parameters": {"type": "object", "properties": {
+        "title": {"type": "string", "description": "已保存任务的名称"},
+        "start_at": {"type": ["string", "null"], "description": "新的开始时间，ISO 8601（带 +08:00）或 YYYY-MM-DD；不改则省略"},
+        "due_at": {"type": ["string", "null"], "description": "新的截止时间，ISO 8601（带 +08:00）或 YYYY-MM-DD；不改则省略"}},
+        "required": ["title"], "additionalProperties": False}}}
+
 PREVIEW_TOOL = {"type": "function", "function": {
     "name": "preview_exam_change",
-    "description": "用户粘贴考试改期通知并明确新时间时调用：先保存通知、匹配已有考试，再由 B 生成真实排程预览；不改正式考试。",
+    "description": "旧的考试改期预览工具，仅用于已有考试记录且用户明确要求传统改期预览；普通任务修改开始/截止时间请使用 update_task_schedule。",
     "parameters": {"type": "object", "properties": {
         "notice_text": {"type": "string", "description": "用户粘贴的通知原文（保留原文，用于保存与展示）"},
         "title": {"type": "string", "description": "通知里的考试/课程名称（可选）"},
@@ -172,7 +181,7 @@ def format_tasks(tasks, *, first_number=None):
         lines = [f"{prefix}**{title}**"]
         if task.get("status"):
             lines.append(f"{indent}- 状态：" + {"done": "已完成", "doing": "进行中", "todo": "未完成"}.get(task["status"], task["status"]))
-        for field, label, warning in (("due_at", "截止时间", "已过期"), ("event_at", "活动时间", "已过去")):
+        for field, label, warning in (("start_at", "开始时间", "已过去"), ("due_at", "截止时间", "已过期"), ("event_at", "活动时间", "已过去")):
             if task.get(field):
                 when, past = date_label(task[field], now)
                 lines.append(f"{indent}- {label}：{when}" + (f"（{warning}）" if past else ""))
@@ -253,11 +262,11 @@ class AgentHarness:
 
     def build_tools(self, notice_mode=False):
         """可用工具列表：改期工具只要后端支持就始终暴露，是否调用由提示词约束。"""
-        tools = [*TOOLS, DELETE_TOOL, COMPLETE_TOOL]
+        tools = [*TOOLS, DELETE_TOOL, COMPLETE_TOOL, UPDATE_TASK_TOOL]
         if hasattr(self.task_store, "record_progress"):
             tools += [PROGRESS_TOOL, TIME_TOOL]
-        if hasattr(self.task_store, "plan_preview"):
-            tools.append(PREVIEW_TOOL)
+        # 统一任务模型：不再向模型暴露旧的考试改期工具；
+        # 任务时间修改走 update_task_schedule。
         if notice_mode:
             tools = deepcopy(tools)
             save = next((t for t in tools if t["function"]["name"] == "save_tasks"), None)
@@ -511,6 +520,19 @@ class AgentHarness:
                         or mutation_blocked(text, "complete")):
                     raise TaskValidationError("请明确指出已完成的事项，这次没有更新。")
                 return AgentReply(self.task_store.complete_task(scope, message_id, arguments["title"]))
+            if name == "update_task_schedule":
+                if (notice_mode or len(tool_calls) != 1
+                        or set(arguments) - {"title", "start_at", "due_at"}
+                        or not isinstance(arguments.get("title"), str)
+                        or ("start_at" not in arguments and "due_at" not in arguments)
+                        or mutation_blocked(text, "complete")):
+                    raise TaskValidationError("请明确要修改的已保存事项，以及新的开始时间或截止时间。")
+                result = self.task_store.update_task_schedule(
+                    scope, arguments["title"],
+                    start_at=arguments.get("start_at"),
+                    due_at=arguments.get("due_at"),
+                )
+                return AgentReply(result["message"])
             if name == "preview_exam_change":
                 if (len(tool_calls) != 1
                         or not {"notice_text", "new_start"} <= set(arguments)

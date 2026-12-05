@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     course_id         TEXT,
     title             TEXT NOT NULL,
     detail            TEXT,
+    start_at          TEXT,                    -- 开始时间，可空
     due_at            TEXT,                    -- ISO 时间，可空
     estimated_minutes INTEGER,                 -- 预计总耗时
     remaining_minutes INTEGER,                 -- 剩余耗时（部分完成后更新）

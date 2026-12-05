@@ -58,6 +58,11 @@ class FakeStore:
             },
         }
 
+    def update_task_schedule(self, scope, title, start_at=None, due_at=None):
+        self.update_calls = getattr(self, "update_calls", [])
+        self.update_calls.append({"title": title, "start_at": start_at, "due_at": due_at})
+        return {"message": f"已更新「{title}」的开始/截止时间。"}
+
     def confirm_exam_preview(self, scope, preview_id, expected_version=None):
         if self.confirm_error:
             raise self.confirm_error
@@ -79,17 +84,17 @@ class ExamToolTests(unittest.TestCase):
     def test_preview_tool_exposed_in_both_modes(self):
         for notice_mode in (False, True):
             names = [t["function"]["name"] for t in self.harness.build_tools(notice_mode)]
-            self.assertIn("preview_exam_change", names)
+            self.assertNotIn("preview_exam_change", names)
+            self.assertIn("update_task_schedule", names)
             self.assertIn("save_tasks", names)
 
     def test_prompt_contains_reschedule_rules(self):
         prompt = llm_client.build_prompt(NOTICE, tools=[], task_context=None,
                                          persistent_context=None, notice_mode=True)
-        for phrase in ("notice_text 必须是用户消息原文全文",
-                       "考试时间/日期/地点变更",
-                       "没有明确新时间就追问",
-                       "不得自行选择其中一场",
-                       "普通肯定不算确认"):
+        for phrase in ("所有已保存事项",
+                       "update_task_schedule",
+                       "不要调用 preview_exam_change",
+                       "没有明确新时间就追问"):
             self.assertIn(phrase, prompt)
 
     def test_ordinary_notices_are_directed_to_tasks(self):
@@ -97,8 +102,8 @@ class ExamToolTests(unittest.TestCase):
                      "请同学们提交课程作业。"):
             prompt = llm_client.build_prompt(text, tools=[], task_context=None,
                                              persistent_context=None, notice_mode=True)
-            self.assertIn("否则应调用 save_tasks", prompt)
-            self.assertIn("考试时间/日期/地点变更", prompt)
+            self.assertIn("所有已保存事项", prompt)
+            self.assertIn("update_task_schedule", prompt)
 
     def test_preview_passes_original_notice_and_new_start(self):
         reply = self.harness.execute_calls([{
@@ -111,6 +116,20 @@ class ExamToolTests(unittest.TestCase):
         self.assertIn("确认 T01", reply.text)
         self.assertEqual(self.store.preview_calls[0]["notice_text"], NOTICE)
         self.assertEqual(self.store.preview_calls[0]["wecom_msg_id"], "msg_1")
+
+    def test_task_schedule_tool_updates_task_not_exam_preview(self):
+        reply = self.harness.execute_calls([{
+            "function": {"name": "update_task_schedule",
+                         "arguments": json.dumps({
+                             "title": "数据结构考试",
+                             "start_at": "2026-12-06T17:00:00+08:00",
+                             "due_at": "2026-12-06T19:00:00+08:00",
+                         })}
+        }], SCOPE, "msg_task_update", "数据结构考试改到下午五点了", False, False)
+        self.assertIn("已更新", reply.text)
+        self.assertEqual(self.store.update_calls[0]["title"], "数据结构考试")
+        self.assertEqual(self.store.update_calls[0]["start_at"], "2026-12-06T17:00:00+08:00")
+        self.assertEqual(self.store.preview_calls, [])
 
     def test_second_preview_refused_while_pending(self):
         self.harness.execute_calls([{
