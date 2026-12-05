@@ -21,7 +21,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, StrictStr
 
 from api import auth
 from services import (
@@ -96,6 +96,8 @@ _STATUS_BY_CODE = {
     "INVALID_TIME": 422,
     "CROSS_DAY_NOT_SUPPORTED": 422,
     "CLASS_TIME_CONFLICT": 409,
+    "CLASS_NOT_FOUND": 404,
+    "CLASS_VERSION_CONFLICT": 409,
     "REMINDER_NOT_FOUND": 404,
     "INVALID_CLAIM": 409,
     "CLAIM_EXPIRED": 409,
@@ -181,6 +183,11 @@ class GoalSaveRequest(BaseModel):
 
     payload: dict = Field(description="title / event_id / daily_max_minutes / scope / availability")
     expected_version: int | None = Field(default=None, description="工作台版本，仅记录")
+
+
+class ClassDeleteRequest(BaseModel):
+    session_ids: list[StrictStr] = Field(min_length=1, max_length=classes.MAX_DELETE_SESSIONS)
+    expected_versions: dict[str, StrictInt]
 
 
 class ClassAddRequest(BaseModel):
@@ -642,3 +649,13 @@ def cancel_action_route(
             "preview": workspace.to_client_preview(detail),
         }
     )
+
+
+
+@router.post("/classes/delete", summary="删除本人选定课次，保留历史")
+def delete_classes_route(payload: ClassDeleteRequest,
+                         identity: auth.Identity = Depends(auth.require_identity)):
+    try:
+        return _ok(classes.delete_classes(identity.user_id, payload.session_ids, payload.expected_versions))
+    except ClassError as exc:
+        return _error_response(exc)

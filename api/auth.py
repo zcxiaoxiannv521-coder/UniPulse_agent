@@ -322,6 +322,7 @@ _DASHBOARD_ROUTES = {
     ("GET", re.compile(r"^/v1/workspace$")),
     ("POST", re.compile(r"^/v1/goals$")),
     ("POST", re.compile(r"^/v1/classes$")),
+    ("POST", re.compile(r"^/v1/classes/delete$")),
     ("POST", re.compile(r"^/v1/notices$")),
     ("POST", re.compile(r"^/v1/previews$")),
     ("GET", re.compile(rf"^/v1/previews/{_DASHBOARD_ID}$")),
@@ -449,3 +450,4 @@ def _main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(_main())
+

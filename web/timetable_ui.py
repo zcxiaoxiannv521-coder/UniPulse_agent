@@ -82,6 +82,7 @@ def render_import(client):
                       hide_index=True, width="stretch")
         if p["status"] == "blocked":
             st.error(p["blocked_reason"] or "存在冲突，不能确认导入。")
+            st.caption("若与已录入的旧课冲突，可在课表下方展开“删除某次课程”，核对后删除旧课，再重新解析文件。文件内部课次互相冲突时，请先修改源文件。")
         if p["status"] == "expired":
             st.warning("草稿已过期，不能继续确认。请取消后重新解析。")
         if state["unknown"]:
@@ -128,3 +129,4 @@ def render_import(client):
         with st.spinner("正在解析并生成预览…" if state["phase"] == "preview" else "正在确认或查询导入结果，请勿重复点击…"):
             execute(state, client, uploaded.name if uploaded else None, data, monday.isoformat() if monday else None)
         st.rerun()  # app 顶部重新读取 workspace，失败时仍保留导入状态供重连。
+

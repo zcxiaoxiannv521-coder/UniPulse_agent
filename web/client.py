@@ -33,7 +33,7 @@ def clear_access(session):
     private_keys = {"api_token", "timetable_import", "chat_history", "last_pending",
                     "expired_notice_version", "goal_select", "flash", "flash_error"}
     for key in list(session):
-        if key in private_keys or key.startswith(("tt_", "board_")):
+        if key in private_keys or key.startswith(("tt_", "board_", "class_delete_")):
             del session[key]
 
 
@@ -537,3 +537,4 @@ def make_client(session):
     if session["demo_workspace"].get("schema_version") != 2:
         raise ClientError("演示数据结构已更新，请恢复示例后再体验。旧数据未被自动覆盖。")
     return DemoClient(session["demo_workspace"])
+

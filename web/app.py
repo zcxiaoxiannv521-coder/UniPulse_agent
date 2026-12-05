@@ -15,6 +15,7 @@ from web.client import DemoClient, initial_workspace, ClientError, TZ, accept_ac
 from web.school_schedule import week_grid
 from web.settings import get_api_base, local_test_token
 from web.timetable_ui import render_import
+from web.class_delete_ui import render_delete
 
 st.set_page_config(page_title='UniPulse · 我的校园', page_icon='🟠', layout='wide', initial_sidebar_state='collapsed')
 st.html('<style>' + Path(__file__).with_name('board_style.css').read_text(encoding='utf-8') + '</style>')
@@ -212,6 +213,7 @@ with st.container(key='board-layout'):
             with nxt:
                 st.button('下周', on_click=move_week, args=(1,), width='stretch')
         st.markdown(week_grid(workspace['classes'], monday, today), unsafe_allow_html=True)
+        render_delete(client, workspace['classes'])
     with right, st.container(key='tasks-panel'):
         active = [t for t in workspace['tasks'] if t['status'] != 'done']
         finished = [t for t in workspace['tasks'] if t['status'] == 'done']
@@ -231,4 +233,5 @@ with st.container(key='board-layout'):
 st.caption('当前为演示数据，仅用于页面预览。' if client.is_demo else 'UniPulse · 课表与任务来自你的个人工作台')
 if not public_preview and st.session_state.get('board_task_form'):
     task_form(client, today)
+
 
