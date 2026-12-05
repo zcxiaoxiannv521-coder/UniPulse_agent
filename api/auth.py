@@ -330,6 +330,8 @@ _DASHBOARD_ROUTES = {
     ("POST", re.compile(r"^/v1/timetables/preview$")),
     ("GET", re.compile(rf"^/v1/timetables/{_DASHBOARD_ID}$")),
     ("POST", re.compile(rf"^/v1/timetables/{_DASHBOARD_ID}/confirm$")),
+    ("POST", re.compile(r"^/v1/tasks$")),
+    ("DELETE", re.compile(rf"^/v1/tasks/{_DASHBOARD_ID}$")),
     ("POST", re.compile(rf"^/v1/tasks/{_DASHBOARD_ID}/progress$")),
     ("POST", re.compile(rf"^/v1/tasks/{_DASHBOARD_ID}/time$")),
     ("POST", re.compile(rf"^/v1/tasks/{_DASHBOARD_ID}/schedule$")),
